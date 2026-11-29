@@ -26,6 +26,12 @@ public sealed class AnalyticsSeedTests
             ? (Math.Clamp((int)Math.Round((100 - wanted) / 8d), 0, 11) - 30 % 12 + 12) % 12
             : 0;
 
+        // BATTERIO_ANALYTICS_SEED_GAPS="6,5" leaves out the readings of those days ago, as if the PC was off then.
+        var gapsDaysAgo = (Environment.GetEnvironmentVariable("BATTERIO_ANALYTICS_SEED_GAPS") ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(int.Parse)
+            .ToHashSet();
+
         var path = new ConfigurationPathProvider().AnalyticsDatabasePath;
         var mode = Environment.GetEnvironmentVariable("BATTERIO_ANALYTICS_SEED");
         await using var store = new SqliteBatteryHistoryStore(path);
@@ -61,6 +67,11 @@ public sealed class AnalyticsSeedTests
                 continue;
             }
 
+            if (gapsDaysAgo.Contains(30 - index))
+            {
+                continue;
+            }
+
             await store.AppendAsync(new BatterySample(DeviceId, At(day, 8, 0), morning, false));
             await store.AppendAsync(new BatterySample(DeviceId, At(day, 14, 0), morning - 4, false));
             await store.AppendAsync(new BatterySample(DeviceId, At(day, 20, 0), morning - 8, false));
@@ -78,20 +89,26 @@ public sealed class AnalyticsSeedTests
         var samples = await store.GetSamplesAsync(DeviceId, now.AddDays(-365));
         var report = BatteryAnalyticsCalculator.Calculate(samples, now, zone);
 
-        // 31 days seeded; the first and today are not counted, the 29 between them are.
-        Assert.Equal(29, report.CountedDays);
-        Assert.Equal(12.5, report.AverageDaysPerFullBattery!.Value, precision: 9);
+        // About 8 points a day, so a full battery lasts roughly 12 days. The 30-day window can start in the middle of a cycle,
+        // which pushes the measured rate up a little.
+        Assert.InRange(report.AverageDaysPerFullBattery!.Value, 9, 13);
         Assert.NotNull(lastChargeDay);
         Assert.Equal(At(lastChargeDay!.Value, 23, 10), report.LastCharge!.EndedAt);
         Assert.Equal(100, report.LastCharge.ChargedTo);
         Assert.False(report.LastCharge.IsChargingNow);
 
-        // Nine complete days, each with 8 points used, then today so far.
-        Assert.All(report.Days.Take(9), day => Assert.Equal(8, day.PercentUsed));
-        if (todayLevel is null)
+        // Nine complete days: those left out have no values, the others have readings, and a day without a charge goes down by 8 points.
+        foreach (var day in report.Days.Take(9))
         {
-            Assert.Equal(0, report.Days[^1].PercentUsed);
+            var isGap = gapsDaysAgo.Contains(today.DayNumber - day.Date.DayNumber);
+            Assert.Equal(!isGap, day.HasData);
+            if (!isGap && !day.WasCharged)
+            {
+                Assert.Equal(8, day.FirstPercent - day.LastPercent);
+            }
         }
+
+        Assert.True(report.Days[^1].HasData);
     }
 
     private sealed class SeedFactAttribute : FactAttribute

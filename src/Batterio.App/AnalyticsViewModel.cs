@@ -7,39 +7,44 @@ using Batterio.Core.Analytics;
 
 namespace Batterio.App;
 
-/// <summary>One column of the "battery used per day" chart.</summary>
-public sealed class AnalyticsBarViewModel(
-    string value,
-    double barHeight,
-    bool hasData,
+/// <summary>One row of the "battery level per day" chart: the range from the first to the last reading of a day.</summary>
+public sealed class AnalyticsDayViewModel(
     string dayLabel,
-    string dateLabel,
+    string rangeText,
+    bool hasData,
+    double emptyWidth,
+    double lostWidth,
+    double chargeWidth,
     bool wasCharged,
     string description)
 {
-    public string Value { get; } = value;
+    public string DayLabel { get; } = dayLabel;
 
-    public double BarHeight { get; } = barHeight;
+    /// <summary>For example "100% – 95%", or "–" when nothing was recorded that day.</summary>
+    public string RangeText { get; } = rangeText;
 
     public bool HasData { get; } = hasData;
 
-    public bool HasNoData => !HasData;
+    /// <summary>The part of the track that was already empty when the day began (100% minus the first reading).</summary>
+    public double EmptyWidth { get; } = emptyWidth;
 
-    public string DayLabel { get; } = dayLabel;
+    /// <summary>The red part: what was lost during the day, from the first to the last reading.</summary>
+    public double LostWidth { get; } = lostWidth;
 
-    public string DateLabel { get; } = dateLabel;
+    /// <summary>The blue part: the charge left at the last reading of the day.</summary>
+    public double ChargeWidth { get; } = chargeWidth;
 
     public bool WasCharged { get; } = wasCharged;
 
-    /// <summary>Tooltip and screen-reader text, for example "Mon 24 Nov: 12% used".</summary>
+    /// <summary>Tooltip and screen-reader text, for example "Mon 24 Nov: 100% to 95%".</summary>
     public string Description { get; } = description;
 }
 
 /// <summary>The analytics window of one device. One window is reused: <see cref="ShowDevice"/> switches the device.</summary>
 public sealed class AnalyticsViewModel : INotifyPropertyChanged, IDisposable
 {
-    /// <summary>The height of a bar that used 100% of the battery in a day.</summary>
-    public const double ChartHeight = 120;
+    /// <summary>The width of the track that stands for 0% to 100%.</summary>
+    public const double TrackWidth = 240;
 
     private const string NoData = "–";
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
@@ -66,7 +71,7 @@ public sealed class AnalyticsViewModel : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ObservableCollection<AnalyticsBarViewModel> Bars { get; } = new();
+    public ObservableCollection<AnalyticsDayViewModel> Days { get; } = new();
 
     public string Name
     {
@@ -123,7 +128,7 @@ public sealed class AnalyticsViewModel : INotifyPropertyChanged, IDisposable
         if (!string.Equals(_deviceId, deviceId, StringComparison.OrdinalIgnoreCase))
         {
             _deviceId = deviceId;
-            Bars.Clear();
+            Days.Clear();
             HasSamples = false;
             LastChargedText = "Not recorded yet";
             ChargedToText = NoData;
@@ -234,16 +239,16 @@ public sealed class AnalyticsViewModel : INotifyPropertyChanged, IDisposable
     {
         HasSamples = report.HasSamples;
 
-        var bars = new List<AnalyticsBarViewModel>(report.Days.Count);
+        var rows = new List<AnalyticsDayViewModel>(report.Days.Count);
         for (var index = 0; index < report.Days.Count; index++)
         {
-            bars.Add(CreateBar(report.Days[index], isToday: index == report.Days.Count - 1));
+            rows.Add(CreateDay(report.Days[index], isToday: index == report.Days.Count - 1));
         }
 
-        Bars.Clear();
-        foreach (var bar in bars)
+        Days.Clear();
+        foreach (var row in rows)
         {
-            Bars.Add(bar);
+            Days.Add(row);
         }
 
         var today = report.Days[^1].Date;
@@ -252,26 +257,39 @@ public sealed class AnalyticsViewModel : INotifyPropertyChanged, IDisposable
         AverageLifeText = FormatAverageLife(report.AverageDaysPerFullBattery);
     }
 
-    private static AnalyticsBarViewModel CreateBar(DailyUsage day, bool isToday)
+    internal static AnalyticsDayViewModel CreateDay(DailyUsage day, bool isToday)
     {
         var culture = CultureInfo.CurrentCulture;
         var date = day.Date.ToDateTime(TimeOnly.MinValue);
-        var dayLabel = isToday ? "Today" : date.ToString("ddd", culture);
-        var dateLabel = date.ToString("%d", culture);
+        var dayLabel = isToday ? "Today" : date.ToString("ddd d", culture);
         var fullDate = date.ToString("ddd d MMM", culture);
         var charged = day.WasCharged ? ", charged" : string.Empty;
-        if (day.PercentUsed is not int used)
+        if (day.FirstPercent is not int first || day.LastPercent is not int last)
         {
-            return new AnalyticsBarViewModel(NoData, 0, hasData: false, dayLabel, dateLabel, day.WasCharged,
+            return new AnalyticsDayViewModel(dayLabel, NoData, hasData: false, 0, 0, 0, day.WasCharged,
                 $"{fullDate}: No data{charged}");
         }
 
-        // The full height is 100% of the battery, so 8% used fills 8% of the bar's track.
-        var height = used == 0 ? 0 : Math.Max(2, ChartHeight * Math.Min(used, 100) / 100d);
-        return new AnalyticsBarViewModel(
-            $"{used}%", height, hasData: true, dayLabel, dateLabel, day.WasCharged,
-            $"{fullDate}: {used}% used{charged}");
+        // The track is 0% to 100%, drawn as empty, then red (lost during the day), then blue (charge left at the end of the day).
+        first = Math.Clamp(first, 0, 100);
+        last = Math.Clamp(last, 0, 100);
+        var lost = Math.Max(0, first - last);
+        var empty = 100 - Math.Max(first, last);
+        var lostWidth = lost == 0 ? 0 : Math.Max(2, TrackWidth * lost / 100d);
+        var emptyWidth = TrackWidth * empty / 100d;
+        var chargeWidth = Math.Max(0, TrackWidth - emptyWidth - lostWidth);
+        var description = first == last
+            ? $"{fullDate}: {first}%{charged}"
+            : lost > 0
+                ? $"{fullDate}: {first}% to {last}%, {lost}% used{charged}"
+                : $"{fullDate}: {first}% to {last}%{charged}";
+        return new AnalyticsDayViewModel(
+            dayLabel, FormatRange(first, last), hasData: true, emptyWidth, lostWidth, chargeWidth, day.WasCharged, description);
     }
+
+    /// <summary>"100% – 95%", or just "95%" when the first and the last reading are the same.</summary>
+    internal static string FormatRange(int first, int last) =>
+        first == last ? $"{first}%" : $"{first}% – {last}%";
 
     internal static string FormatLastCharged(ChargeInfo? charge, DateOnly today)
     {

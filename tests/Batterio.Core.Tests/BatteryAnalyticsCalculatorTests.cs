@@ -9,6 +9,8 @@ public sealed class BatteryAnalyticsCalculatorTests
     // Midday on 20 November 2026, local time.
     private static readonly DateTimeOffset Now = Local(2026, 11, 20, 12, 0);
 
+    // --- chart: the first and the last reading of each day ---
+
     [Fact]
     public void ThereAreAlwaysTenDaysEndingToday()
     {
@@ -19,7 +21,9 @@ public sealed class BatteryAnalyticsCalculatorTests
         Assert.Equal(new DateOnly(2026, 11, 20), report.Days[^1].Date);
         Assert.All(report.Days, day =>
         {
-            Assert.Null(day.PercentUsed);
+            Assert.False(day.HasData);
+            Assert.Null(day.FirstPercent);
+            Assert.Null(day.LastPercent);
             Assert.False(day.WasCharged);
         });
         Assert.Null(report.LastCharge);
@@ -28,52 +32,248 @@ public sealed class BatteryAnalyticsCalculatorTests
     }
 
     [Fact]
-    public void SteadyDrainGivesTheDailyLossAndTheAverageBatteryLife()
+    public void ADayShowsItsFirstAndItsLastReading()
     {
-        // 3 points a day from 1 to 19 November, then a sample today.
-        var samples = new List<BatterySample>();
-        for (var day = 1; day <= 19; day++)
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(19, 8, 0, 100), S(19, 12, 0, 97), S(19, 18, 0, 95)], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(100, day.FirstPercent);
+        Assert.Equal(95, day.LastPercent);
+        Assert.False(day.WasCharged);
+    }
+
+    [Fact]
+    public void ChargingReadingsCountAsReadings()
+    {
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(19, 8, 0, 40), S(19, 10, 0, 60, charging: true), S(19, 12, 0, 90, charging: true)], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(40, day.FirstPercent);
+        Assert.Equal(90, day.LastPercent);
+        Assert.True(day.WasCharged);
+    }
+
+    [Fact]
+    public void DaysTheComputerWasOffHaveNoValues()
+    {
+        // Monday 100%, the PC off Tuesday to Friday, Saturday 70%.
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(14, 8, 0, 100), S(14, 20, 0, 95), S(19, 8, 0, 76), S(19, 20, 0, 70)], Now, Zone);
+
+        Assert.Equal((100, 95), (DayOf(report, 14).FirstPercent, DayOf(report, 14).LastPercent));
+        foreach (var offDay in new[] { 15, 16, 17, 18 })
         {
-            samples.Add(S(day, 8, 0, 100 - 3 * (day - 1)));
-            samples.Add(S(day, 20, 0, 100 - 3 * day));
+            Assert.False(DayOf(report, offDay).HasData);
         }
 
-        samples.Add(S(20, 8, 0, 43));
+        Assert.Equal((76, 70), (DayOf(report, 19).FirstPercent, DayOf(report, 19).LastPercent));
+        Assert.Equal(4, report.SampleCount);
+    }
+
+    [Fact]
+    public void ADayWithTheDaylightSavingChangeIsOneLocalDay()
+    {
+        // Clocks went back on 25 October 2026: that local day lasted 25 hours.
+        var now = Local(2026, 10, 27, 12, 0);
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            new BatterySample("d", Local(2026, 10, 25, 0, 30), 80, false),
+            new BatterySample("d", Local(2026, 10, 25, 23, 30), 70, false),
+            new BatterySample("d", Local(2026, 10, 26, 8, 0), 69, false)
+        ], now, Zone);
+
+        var changeDay = report.Days.Single(day => day.Date == new DateOnly(2026, 10, 25));
+        Assert.Equal((80, 70), (changeDay.FirstPercent, changeDay.LastPercent));
+        var next = report.Days.Single(day => day.Date == new DateOnly(2026, 10, 26));
+        Assert.Equal((69, 69), (next.FirstPercent, next.LastPercent));
+        Assert.False(report.Days.Single(day => day.Date == new DateOnly(2026, 10, 27)).HasData);
+    }
+
+    [Fact]
+    public void UnsortedSamplesAreHandledInTimeOrder()
+    {
+        var report = BatteryAnalyticsCalculator.Calculate([S(19, 12, 0, 40), S(19, 8, 0, 50), S(19, 10, 0, 45)], Now, Zone);
+
+        Assert.Equal((50, 40), (DayOf(report, 19).FirstPercent, DayOf(report, 19).LastPercent));
+    }
+
+    // --- average battery life: a rate over elapsed time, gaps included ---
+
+    [Fact]
+    public void SteadyDrainGivesTheAverageBatteryLife()
+    {
+        // One reading a day at 08:00, 3 points less each day, 1 to 19 November.
+        var samples = Enumerable.Range(1, 19).Select(day => S(day, 8, 0, 100 - 3 * (day - 1))).ToList();
 
         var report = BatteryAnalyticsCalculator.Calculate(samples, Now, Zone);
 
-        Assert.All(report.Days.Take(9), day => Assert.Equal(3, day.PercentUsed));
-        Assert.Equal(0, report.Days[^1].PercentUsed);
-        // Today is partial and 1 November is the first day: 18 complete days count.
-        Assert.Equal(18, report.CountedDays);
+        Assert.Equal(18, report.MeasuredDays, precision: 6);
         Assert.Equal(100d / 3, report.AverageDaysPerFullBattery!.Value, precision: 6);
-        Assert.Null(report.LastCharge);
+    }
+
+    [Fact]
+    public void DaysWithoutReadingsStillCountAsTimeTheBatteryDrained()
+    {
+        // 30 points between Monday 08:00 and Saturday 20:00 (5.5 days), with the PC off in between.
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(14, 8, 0, 100), S(14, 20, 0, 95), S(19, 8, 0, 76), S(19, 20, 0, 70)], Now, Zone);
+
+        Assert.Equal(5.5, report.MeasuredDays, precision: 6);
+        Assert.Equal(100 * 5.5 / 30, report.AverageDaysPerFullBattery!.Value, precision: 6);
     }
 
     [Fact]
     public void JitterIsNotCountedAsUse()
     {
+        // 2 points a day, but the level bounces up by a point after every drop: 100, 98, 99, 96, 97, 94.
         var report = BatteryAnalyticsCalculator.Calculate(
-            [S(19, 8, 0, 50), S(19, 9, 0, 51), S(19, 10, 0, 50), S(19, 11, 0, 51), S(19, 12, 0, 50)], Now, Zone);
+            [S(1, 8, 0, 100), S(2, 8, 0, 98), S(3, 8, 0, 99), S(4, 8, 0, 96), S(5, 8, 0, 97), S(6, 8, 0, 94)], Now, Zone);
 
-        Assert.Equal(0, DayOf(report, 19).PercentUsed);
-
-        report = BatteryAnalyticsCalculator.Calculate(
-            [S(19, 8, 0, 50), S(19, 9, 0, 51), S(19, 10, 0, 50), S(19, 11, 0, 49)], Now, Zone);
-        Assert.Equal(1, DayOf(report, 19).PercentUsed);
+        // The running floor counts 6 points over 5 days; summing every drop would count 8.
+        Assert.Equal(100 * 5d / 6, report.AverageDaysPerFullBattery!.Value, precision: 6);
     }
 
     [Fact]
-    public void ADropAfterAnOvernightGapBelongsToTheDayItWasSeen()
+    public void AChargeEndsASegmentAndTheChargingTimeIsLeftOut()
     {
-        var report = BatteryAnalyticsCalculator.Calculate([S(18, 22, 0, 60), S(19, 8, 0, 55)], Now, Zone);
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            S(1, 8, 0, 100),
+            S(3, 8, 0, 80),
+            S(3, 9, 0, 80, charging: true),
+            S(3, 12, 0, 100, charging: true),
+            S(3, 12, 10, 100),
+            S(5, 12, 10, 90)
+        ], Now, Zone);
 
-        Assert.Equal(0, DayOf(report, 18).PercentUsed);
-        Assert.Equal(5, DayOf(report, 19).PercentUsed);
+        // 20 points in 2 days, then 10 points in 2 days.
+        Assert.Equal(4, report.MeasuredDays, precision: 6);
+        Assert.Equal(100 * 4d / 30, report.AverageDaysPerFullBattery!.Value, precision: 6);
     }
 
     [Fact]
-    public void AChargeInTheMiddleOfADaySplitsTheDay()
+    public void AChargingReadingAfterAGapCountsTheDropDownToIt()
+    {
+        // Monday 08:00 at 80%, the PC off until Friday 08:00, when the device is plugged in and first seen charging at 30%.
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            S(16, 8, 0, 80),
+            S(20, 8, 0, 30, charging: true),
+            S(20, 10, 0, 100, charging: true)
+        ], Now, Zone);
+
+        Assert.Equal(4, report.MeasuredDays, precision: 6);
+        Assert.Equal(100 * 4d / 50, report.AverageDaysPerFullBattery!.Value, precision: 6);
+    }
+
+    [Fact]
+    public void AChargingReadingAboveTheFloorAddsNoTime()
+    {
+        // Charged to 90% somewhere before it was first seen: how low it got is not known, so the gap is left out.
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            S(10, 8, 0, 100),
+            S(14, 8, 0, 80),
+            S(18, 8, 0, 90, charging: true)
+        ], Now, Zone);
+
+        Assert.Equal(4, report.MeasuredDays, precision: 6);
+        Assert.Equal(100 * 4d / 20, report.AverageDaysPerFullBattery!.Value, precision: 6);
+    }
+
+    [Fact]
+    public void AnUnseenChargeEndsASegmentAndTheTimeBeforeItIsLeftOut()
+    {
+        // 100 to 70 over 3 days; then 85 appears (charged on another PC), which is a rise of 15 points; then 85 to 70 over 3 days.
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(1, 8, 0, 100), S(4, 8, 0, 70), S(4, 20, 0, 85), S(7, 20, 0, 70)], Now, Zone);
+
+        Assert.Equal(6, report.MeasuredDays, precision: 6);
+        Assert.Equal(100 * 6d / 45, report.AverageDaysPerFullBattery!.Value, precision: 6);
+        Assert.Equal(Local(2026, 11, 4, 20, 0), report.LastCharge!.EndedAt);
+        Assert.Equal(85, report.LastCharge.ChargedTo);
+    }
+
+    [Fact]
+    public void ASmallRiseAfterALongGapIsAChargeButNotAfterAShortOne()
+    {
+        var afterGap = BatteryAnalyticsCalculator.Calculate([S(18, 8, 0, 50), S(19, 8, 0, 54)], Now, Zone);
+        Assert.True(DayOf(afterGap, 19).WasCharged);
+        Assert.Equal(54, afterGap.LastCharge!.ChargedTo);
+
+        var shortGap = BatteryAnalyticsCalculator.Calculate([S(19, 8, 0, 50), S(19, 8, 30, 53)], Now, Zone);
+        Assert.False(DayOf(shortGap, 19).WasCharged);
+        Assert.Null(shortGap.LastCharge);
+
+        var smallerRise = BatteryAnalyticsCalculator.Calculate([S(18, 8, 0, 50), S(19, 8, 0, 52)], Now, Zone);
+        Assert.False(DayOf(smallerRise, 19).WasCharged);
+    }
+
+    [Fact]
+    public void ARiseOfTenPointsIsAnUnseenChargeEvenWithinAShortGap()
+    {
+        var report = BatteryAnalyticsCalculator.Calculate([S(19, 8, 0, 50), S(19, 9, 0, 60)], Now, Zone);
+
+        Assert.True(DayOf(report, 19).WasCharged);
+        Assert.Equal(Local(2026, 11, 19, 9, 0), report.LastCharge!.EndedAt);
+        Assert.Equal(60, report.LastCharge.ChargedTo);
+    }
+
+    [Fact]
+    public void ReadingsOlderThanThirtyDaysAreNotUsed()
+    {
+        var old = Local(2026, 10, 1, 8, 0);
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            new BatterySample("d", old, 100, false),
+            new BatterySample("d", old.AddDays(10), 50, false),
+            S(19, 8, 0, 50),
+            S(19, 9, 0, 50)
+        ], Now, Zone);
+
+        Assert.Null(report.AverageDaysPerFullBattery);
+    }
+
+    [Fact]
+    public void TooLittleDataGivesNoAverage()
+    {
+        // Under three days measured.
+        var shortTime = BatteryAnalyticsCalculator.Calculate([S(18, 8, 0, 100), S(19, 20, 0, 80)], Now, Zone);
+        Assert.Null(shortTime.AverageDaysPerFullBattery);
+
+        // Enough time, but only 4 points lost.
+        var tiny = BatteryAnalyticsCalculator.Calculate([S(10, 8, 0, 100), S(14, 8, 0, 96)], Now, Zone);
+        Assert.True(tiny.MeasuredDays >= BatteryAnalyticsCalculator.MinimumMeasuredDays);
+        Assert.Null(tiny.AverageDaysPerFullBattery);
+    }
+
+    [Fact]
+    public void ADeviceThatOnlyChargedHasNoAverage()
+    {
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(10, 8, 0, 73, charging: true), S(14, 20, 0, 73, charging: true)], Now, Zone);
+
+        Assert.Equal(0, report.MeasuredDays);
+        Assert.Null(report.AverageDaysPerFullBattery);
+    }
+
+    [Fact]
+    public void AVeryLongBatteryLifeIsReportedBeyondThirtyDays()
+    {
+        // About 2 points a day: a full battery lasts around 50 days.
+        var samples = Enumerable.Range(0, 20).Select(day => S(1 + day, 8, 0, 100 - 2 * day)).ToList();
+
+        var report = BatteryAnalyticsCalculator.Calculate(samples, Now, Zone);
+
+        Assert.Equal(50, report.AverageDaysPerFullBattery!.Value, precision: 6);
+    }
+
+    // --- charges ---
+
+    [Fact]
+    public void AChargeInTheMiddleOfADayIsMarkedAndFound()
     {
         var report = BatteryAnalyticsCalculator.Calculate(
         [
@@ -86,29 +286,11 @@ public sealed class BatteryAnalyticsCalculatorTests
         ], Now, Zone);
 
         var day = DayOf(report, 19);
-        Assert.Equal(30, day.PercentUsed);
         Assert.True(day.WasCharged);
+        Assert.Equal((80, 80), (day.FirstPercent, day.LastPercent));
         Assert.Equal(Local(2026, 11, 19, 13, 0), report.LastCharge!.EndedAt);
         Assert.Equal(90, report.LastCharge.ChargedTo);
         Assert.False(report.LastCharge.IsChargingNow);
-    }
-
-    [Fact]
-    public void ARiseOfTenPointsIsAnUnseenChargeButASmallRiseIsNot()
-    {
-        var jump = BatteryAnalyticsCalculator.Calculate([S(19, 8, 0, 50), S(19, 18, 0, 60), S(19, 19, 0, 55)], Now, Zone);
-
-        Assert.True(DayOf(jump, 19).WasCharged);
-        Assert.Equal(5, DayOf(jump, 19).PercentUsed);
-        Assert.Equal(Local(2026, 11, 19, 18, 0), jump.LastCharge!.EndedAt);
-        Assert.Equal(60, jump.LastCharge.ChargedTo);
-        Assert.False(jump.LastCharge.IsChargingNow);
-
-        var small = BatteryAnalyticsCalculator.Calculate([S(19, 8, 0, 50), S(19, 18, 0, 53), S(19, 19, 0, 52)], Now, Zone);
-
-        Assert.False(DayOf(small, 19).WasCharged);
-        Assert.Equal(0, DayOf(small, 19).PercentUsed);
-        Assert.Null(small.LastCharge);
     }
 
     [Fact]
@@ -180,91 +362,17 @@ public sealed class BatteryAnalyticsCalculatorTests
     }
 
     [Fact]
-    public void ADaySpentChargingIsNotCountedInTheAverage()
+    public void ADeviceThatWasNeverChargedHasNoLastCharge()
     {
-        var samples = new List<BatterySample>();
-        for (var day = 1; day <= 9; day++)
-        {
-            samples.Add(S(day, 8, 0, 100 - 3 * (day - 1)));
-            samples.Add(S(day, 20, 0, 100 - 3 * day));
-        }
+        var report = BatteryAnalyticsCalculator.Calculate([S(18, 8, 0, 90), S(19, 8, 0, 85)], Now, Zone);
 
-        samples.Add(S(10, 8, 0, 73, charging: true));
-        samples.Add(S(10, 20, 0, 73, charging: true));
-        var report = BatteryAnalyticsCalculator.Calculate(samples, Local(2026, 11, 11, 12, 0), Zone);
-
-        Assert.Equal(8, report.CountedDays);
-        Assert.Equal(100d / 3, report.AverageDaysPerFullBattery!.Value, precision: 6);
-        Assert.Equal(0, DayOf(report, 10).PercentUsed);
-        Assert.True(DayOf(report, 10).WasCharged);
-    }
-
-    [Fact]
-    public void TooLittleDataGivesNoAverage()
-    {
-        var twoDays = new List<BatterySample>();
-        for (var day = 1; day <= 3; day++)
-        {
-            twoDays.Add(S(day, 8, 0, 100 - 10 * (day - 1)));
-            twoDays.Add(S(day, 20, 0, 100 - 10 * day));
-        }
-
-        var report = BatteryAnalyticsCalculator.Calculate(twoDays, Local(2026, 11, 4, 12, 0), Zone);
-        Assert.Equal(2, report.CountedDays);
-        Assert.Null(report.AverageDaysPerFullBattery);
-
-        // Enough days, but only a point lost per day for four days: under 5 points counted in total.
-        var tiny = new List<BatterySample>();
-        for (var day = 1; day <= 6; day++)
-        {
-            var morning = 100 - Math.Min(day - 1, 4);
-            tiny.Add(S(day, 8, 0, morning));
-            tiny.Add(S(day, 20, 0, 100 - Math.Min(day, 4)));
-        }
-
-        var few = BatteryAnalyticsCalculator.Calculate(tiny, Local(2026, 11, 7, 12, 0), Zone);
-        Assert.True(few.CountedDays >= BatteryAnalyticsCalculator.MinimumCountedDays);
-        Assert.Null(few.AverageDaysPerFullBattery);
-    }
-
-    [Fact]
-    public void ADayWithTheDaylightSavingChangeIsOneLocalDay()
-    {
-        // Clocks went back on 25 October 2026: that local day lasted 25 hours.
-        var now = Local(2026, 10, 27, 12, 0);
-        var report = BatteryAnalyticsCalculator.Calculate(
-        [
-            new BatterySample("d", Local(2026, 10, 25, 0, 30), 80, false),
-            new BatterySample("d", Local(2026, 10, 25, 23, 30), 70, false),
-            new BatterySample("d", Local(2026, 10, 26, 8, 0), 69, false)
-        ], now, Zone);
-
-        Assert.Equal(10, report.Days.Single(day => day.Date == new DateOnly(2026, 10, 25)).PercentUsed);
-        Assert.Equal(1, report.Days.Single(day => day.Date == new DateOnly(2026, 10, 26)).PercentUsed);
-        Assert.Null(report.Days.Single(day => day.Date == new DateOnly(2026, 10, 27)).PercentUsed);
-    }
-
-    [Fact]
-    public void DaysWithoutSamplesShowNoDataWhileDaysWithoutADropShowZero()
-    {
-        var report = BatteryAnalyticsCalculator.Calculate([S(15, 8, 0, 50), S(15, 9, 0, 50), S(17, 8, 0, 50)], Now, Zone);
-
-        Assert.Equal(0, DayOf(report, 15).PercentUsed);
-        Assert.Null(DayOf(report, 16).PercentUsed);
-        Assert.Equal(0, DayOf(report, 17).PercentUsed);
-        Assert.Equal(3, report.SampleCount);
-    }
-
-    [Fact]
-    public void UnsortedSamplesAreHandledInTimeOrder()
-    {
-        var report = BatteryAnalyticsCalculator.Calculate([S(19, 12, 0, 40), S(19, 8, 0, 50), S(19, 10, 0, 45)], Now, Zone);
-
-        Assert.Equal(10, DayOf(report, 19).PercentUsed);
+        Assert.Null(report.LastCharge);
+        Assert.All(report.Days, day => Assert.False(day.WasCharged));
     }
 
     private static DailyUsage DayOf(BatteryAnalyticsReport report, int dayOfNovember) =>
-        report.Days.Single(day => day.Date == new DateOnly(2026, 11, dayOfNovember));
+        report.Days.SingleOrDefault(day => day.Date == new DateOnly(2026, 11, dayOfNovember))
+        ?? new DailyUsage(new DateOnly(2026, 11, dayOfNovember), null, null, false);
 
     private static BatterySample S(int dayOfNovember, int hour, int minute, int percentage, bool charging = false) =>
         new("d", Local(2026, 11, dayOfNovember, hour, minute), percentage, charging);

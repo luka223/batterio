@@ -31,7 +31,7 @@ The strip is shown on the primary taskbar only, and only while the taskbar is at
 
 Batterio can keep a history of your devices' battery levels and show how fast each one drains. It is **opt-in and off by default**: nothing is recorded, and no file is created, until you tick **Battery analytics** in **Settings**.
 
-While it is on, click a device in the popup to open its analytics window: a bar chart of the battery used on each of the last 10 days, **Last charged on**, **Charged to** and **Average battery life** (how many days a full battery lasts).
+While it is on, click a device in the popup to open its analytics window: the battery range of each of the last 10 days (its first to its last reading, for example `100% – 95%`), **Last charged on**, **Charged to** and **Average battery life** (how many days a full battery lasts).
 
 - **What is recorded:** each device's battery percentage and charging flag, with a time, whenever it changes and at least every 30 minutes while Batterio runs and the device answers. Only the headset battery of the SteelSeries Arctis Nova Pro Omni is recorded, not the reserve battery.
 - **Where:** `%LocalAppData%\Batterio\analytics.db`, a local SQLite file. It is never sent anywhere.
@@ -40,10 +40,10 @@ While it is on, click a device in the popup to open its analytics window: a bar 
 
 How the numbers are worked out:
 
-- Days are local days. A day with no recorded data shows `–`, a day with data but no drop shows `0%`, and today counts as a day so far. A lightning bolt marks a day with a charge.
-- **Battery used per day** adds up the drops in level. A small bounce up (voltage-based levels move by a point or two) is ignored, so `50 → 51 → 50` counts as 0%. A rise of 10 points or more between two readings while not charging is treated as a charge that happened unseen (another PC, or a swapped headset battery) and starts a new discharge.
-- **Last charged on** is when the latest charge ended, or **Charging now**. **Charged to** is the highest level of that charge (**so far** while it is still charging).
-- **Average battery life** is `100 / average daily use` over the last 30 complete days, leaving out today, the device's first day, days with no data and days spent entirely on a charger. It shows **Not enough data yet** until at least 3 days and 5 percentage points of use have been recorded.
+- Days are local days. Each day shows its first and its last reading (`100% – 95%`, or one value when they are the same). A day with no readings, such as one the PC was off, shows `–`. Today counts as a day so far. A lightning bolt marks a day with a charge.
+- Each day's bar is the whole battery: empty for what was already used when the day began, **red** for what was used during the day (first minus last reading), and **blue** for the charge left at the end of the day.
+- **Last charged on** is when the latest charge ended, or **Charging now**. **Charged to** is the highest level of that charge (**so far** while it is still charging). A rise of 10 points or more between two readings while not charging is treated as a charge that happened unseen, for example on another PC. After a gap of 6 hours or more, a rise of 3 points is enough.
+- **Average battery life** is a rate over elapsed time, so days the PC was off still count: the battery drains whether or not Batterio is running. A reading of 100% on Monday and 70% on Saturday is 30 points over five days, 6 a day. The last 30 days are split at every charge, and the time spent charging, or before a charge that was not seen, is left out. If the device is first seen charging after a gap, at a level below its last reading (80% on Monday, then charging at 30% on Friday), the drop down to that level still counts. A small bounce up (voltage-based levels move by a point or two) is ignored, so `50 → 51 → 50` counts as no use. The result is `100 / points lost per day`. It shows **Not enough data yet** until at least 3 days and 5 percentage points of discharge have been measured.
 
 ## Screenshots
 
@@ -69,7 +69,7 @@ How the numbers are worked out:
 
 - **Analytics**
 
-  ![Analytics](docs/screenshots/analytics.png)
+  ![Analytics](docs/screenshots/analytics2.png)
 
 ## Technologies
 
