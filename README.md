@@ -42,6 +42,7 @@ How the numbers are worked out:
 
 - Days are local days. Each day shows its first and its last reading (`100% – 95%`, or one value when they are the same). A day with no readings, such as one the PC was off, shows `–`. Today counts as a day so far. A lightning bolt marks a day with a charge.
 - Each day's bar is the whole battery: empty for what was already used when the day began, **red** for what was used during the day (first minus last reading), and **blue** for the charge left at the end of the day.
+- On a day with a charge the bar shows amounts instead: **red** for everything discharged that day, **green** for everything charged, and **blue** for the rest. Every plug-in of the day is added up: `30% → 100% → 95% → 100% → 97%` is 8% discharged and 75% charged. Red comes first, then green, so `30% → 100% → 50%` (50% discharged, 70% charged) is drawn half red and half green. The text still shows the first and the last reading (`30% – 97%`), and the change between one day's last reading and the next day's first belongs to neither day.
 - **Last charged on** is when the latest charge ended, or **Charging now**. **Charged to** is the highest level of that charge (**so far** while it is still charging). A rise of 10 points or more between two readings while not charging is treated as a charge that happened unseen, for example on another PC. After a gap of 6 hours or more, a rise of 3 points is enough.
 - **Average battery life** is a rate over elapsed time, so days the PC was off still count: the battery drains whether or not Batterio is running. A reading of 100% on Monday and 70% on Saturday is 30 points over five days, 6 a day. The last 30 days are split at every charge, and the time spent charging, or before a charge that was not seen, is left out. If the device is first seen charging after a gap, at a level below its last reading (80% on Monday, then charging at 30% on Friday), the drop down to that level still counts. A small bounce up (voltage-based levels move by a point or two) is ignored, so `50 → 51 → 50` counts as no use. The result is `100 / points lost per day`. It shows **Not enough data yet** until at least 3 days and 5 percentage points of discharge have been measured.
 
@@ -69,7 +70,7 @@ How the numbers are worked out:
 
 - **Analytics**
 
-  ![Analytics](docs/screenshots/analytics2.png)
+  ![Analytics](docs/screenshots/analytics3.png)
 
 ## Technologies
 

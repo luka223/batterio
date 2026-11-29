@@ -4,7 +4,15 @@ namespace Batterio.Core.Analytics;
 /// The first and the last reading recorded on one local day. Both are null when nothing was recorded that day, for example
 /// because the PC was off.
 /// </summary>
-public sealed record DailyUsage(DateOnly Date, int? FirstPercent, int? LastPercent, bool WasCharged)
+/// <param name="Discharged">Points lost between the day's readings, summed over every discharge of the day.</param>
+/// <param name="Charged">Points gained between the day's readings, summed over every charge of the day.</param>
+public sealed record DailyUsage(
+    DateOnly Date,
+    int? FirstPercent,
+    int? LastPercent,
+    bool WasCharged,
+    int Discharged = 0,
+    int Charged = 0)
 {
     public bool HasData => FirstPercent is not null && LastPercent is not null;
 }

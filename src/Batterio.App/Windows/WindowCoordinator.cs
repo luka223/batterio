@@ -443,7 +443,7 @@ public sealed class WindowCoordinator : IWindowCoordinator
         var scale = GetDpiScale(window);
         appWindow.Resize(new global::Windows.Graphics.SizeInt32(
             (int)Math.Round(560 * scale),
-            (int)Math.Round(640 * scale)));
+            (int)Math.Round(680 * scale)));
     }
 
     private void ConfigureSettingsWindow(Window window)

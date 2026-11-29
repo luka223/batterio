@@ -7,14 +7,19 @@ using Batterio.Core.Analytics;
 
 namespace Batterio.App;
 
-/// <summary>One row of the "battery level per day" chart: the range from the first to the last reading of a day.</summary>
+/// <summary>
+/// One row of the "battery per day" chart. The track, left to right, is empty, red, blue, then green. On a day without a
+/// charge it shows the level: empty for what was used before the day, red for what the day used, blue for what was left. On a day
+/// with a charge it shows amounts: red for everything discharged, green for everything charged, blue for the rest of the 100%.
+/// </summary>
 public sealed class AnalyticsDayViewModel(
     string dayLabel,
     string rangeText,
     bool hasData,
     double emptyWidth,
     double lostWidth,
-    double chargeWidth,
+    double leftWidth,
+    double chargedWidth,
     bool wasCharged,
     string description)
 {
@@ -25,14 +30,17 @@ public sealed class AnalyticsDayViewModel(
 
     public bool HasData { get; } = hasData;
 
-    /// <summary>The part of the track that was already empty when the day began (100% minus the first reading).</summary>
+    /// <summary>The part of the track that was already empty when the day began. Only on a day without a charge.</summary>
     public double EmptyWidth { get; } = emptyWidth;
 
-    /// <summary>The red part: what was lost during the day, from the first to the last reading.</summary>
+    /// <summary>The red part: what was discharged during the day.</summary>
     public double LostWidth { get; } = lostWidth;
 
-    /// <summary>The blue part: the charge left at the last reading of the day.</summary>
-    public double ChargeWidth { get; } = chargeWidth;
+    /// <summary>The blue part: the level left at the end of the day, or on a day with a charge, the rest of the track.</summary>
+    public double LeftWidth { get; } = leftWidth;
+
+    /// <summary>The green part: what was charged during the day.</summary>
+    public double ChargedWidth { get; } = chargedWidth;
 
     public bool WasCharged { get; } = wasCharged;
 
@@ -266,26 +274,43 @@ public sealed class AnalyticsViewModel : INotifyPropertyChanged, IDisposable
         var charged = day.WasCharged ? ", charged" : string.Empty;
         if (day.FirstPercent is not int first || day.LastPercent is not int last)
         {
-            return new AnalyticsDayViewModel(dayLabel, NoData, hasData: false, 0, 0, 0, day.WasCharged,
+            return new AnalyticsDayViewModel(dayLabel, NoData, hasData: false, 0, 0, 0, 0, day.WasCharged,
                 $"{fullDate}: No data{charged}");
         }
 
-        // The track is 0% to 100%, drawn as empty, then red (lost during the day), then blue (charge left at the end of the day).
         first = Math.Clamp(first, 0, 100);
         last = Math.Clamp(last, 0, 100);
+        var range = FormatRange(first, last);
+        if (day.Charged > 0)
+        {
+            // Amounts, in this order of priority: red for what was discharged, green for what was charged, blue for the rest.
+            // 30 charged to 100, then down to 50, is 50 red and 70 green, so green gets the 50 that are left and blue none.
+            var discharged = Math.Clamp(day.Discharged, 0, 100);
+            var chargedPoints = Math.Min(day.Charged, 100 - discharged);
+            var redWidth = Segment(discharged);
+            var greenWidth = Math.Min(Segment(chargedPoints), TrackWidth - redWidth);
+            return new AnalyticsDayViewModel(
+                dayLabel, range, hasData: true, 0, redWidth, Math.Max(0, TrackWidth - redWidth - greenWidth), greenWidth,
+                day.WasCharged,
+                $"{fullDate}: {first}% to {last}%, {day.Discharged}% used, {day.Charged}% charged");
+        }
+
+        // The level: empty for what was used before the day, red for what the day used, blue for what was left at its end.
         var lost = Math.Max(0, first - last);
-        var empty = 100 - Math.Max(first, last);
-        var lostWidth = lost == 0 ? 0 : Math.Max(2, TrackWidth * lost / 100d);
-        var emptyWidth = TrackWidth * empty / 100d;
-        var chargeWidth = Math.Max(0, TrackWidth - emptyWidth - lostWidth);
+        var lostWidth = Segment(lost);
+        var emptyWidth = TrackWidth * (100 - Math.Max(first, last)) / 100d;
+        var leftWidth = Math.Max(0, TrackWidth - emptyWidth - lostWidth);
         var description = first == last
             ? $"{fullDate}: {first}%{charged}"
             : lost > 0
                 ? $"{fullDate}: {first}% to {last}%, {lost}% used{charged}"
                 : $"{fullDate}: {first}% to {last}%{charged}";
         return new AnalyticsDayViewModel(
-            dayLabel, FormatRange(first, last), hasData: true, emptyWidth, lostWidth, chargeWidth, day.WasCharged, description);
+            dayLabel, range, hasData: true, emptyWidth, lostWidth, leftWidth, 0, day.WasCharged, description);
     }
+
+    /// <summary>The width of a part of the track. A part that is not zero is at least 2 pixels wide, so 1% stays visible.</summary>
+    private static double Segment(int points) => points <= 0 ? 0 : Math.Max(2, TrackWidth * points / 100d);
 
     /// <summary>"100% – 95%", or just "95%" when the first and the last reading are the same.</summary>
     internal static string FormatRange(int first, int last) =>

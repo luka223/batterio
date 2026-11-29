@@ -19,8 +19,8 @@
                     BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#18181B}">
                 <VerticalStackLayout Spacing="10">
                     <VerticalStackLayout Spacing="2">
-                        <Label Text="Battery level per day" FontSize="15" FontAttributes="Bold" />
-                        <Label Text="From the first to the last reading of each day. Blue is the charge left at the end of the day, red what was used that day. Days without readings show &#x2013;."
+                        <Label Text="Battery per day" FontSize="15" FontAttributes="Bold" />
+                        <Label Text="From the first to the last reading of each day. Red is what was used that day and blue the charge left at the end of it. On a day with a charge, red is everything used, green everything charged and blue the rest. Days without readings show &#x2013;."
                                FontSize="11" Opacity="0.6" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                     <VerticalStackLayout Spacing="2" BindableLayout.ItemsSource="{Binding Days}">
@@ -37,8 +37,10 @@
                                             <BoxView WidthRequest="{Binding EmptyWidth}" HeightRequest="10" Color="Transparent" />
                                             <BoxView WidthRequest="{Binding LostWidth}" HeightRequest="10"
                                                      Color="{AppThemeBinding Light=#DC2626, Dark=#F87171}" />
-                                            <BoxView WidthRequest="{Binding ChargeWidth}" HeightRequest="10"
+                                            <BoxView WidthRequest="{Binding LeftWidth}" HeightRequest="10"
                                                      Color="{AppThemeBinding Light=#2563EB, Dark=#93C5FD}" />
+                                            <BoxView WidthRequest="{Binding ChargedWidth}" HeightRequest="10"
+                                                     Color="{AppThemeBinding Light=#16A34A, Dark=#4ADE80}" />
                                         </HorizontalStackLayout>
                                     </Border>
                                     <Label Grid.Column="2" Text="{Binding RangeText}" FontSize="12"

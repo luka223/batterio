@@ -56,6 +56,91 @@ public sealed class BatteryAnalyticsCalculatorTests
     }
 
     [Fact]
+    public void ADayAddsUpWhatItDischargedAndWhatItCharged()
+    {
+        // 30, charged to 100, down to 94.
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            S(19, 8, 0, 30),
+            S(19, 9, 0, 60, charging: true),
+            S(19, 10, 0, 100, charging: true),
+            S(19, 11, 0, 100),
+            S(19, 18, 0, 94)
+        ], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(30, day.FirstPercent);
+        Assert.Equal(94, day.LastPercent);
+        Assert.Equal(6, day.Discharged);
+        Assert.Equal(70, day.Charged);
+    }
+
+    [Fact]
+    public void ADayCanDischargeMoreThanItEndedBelowItsCharge()
+    {
+        // 30, charged to 100, down to 50.
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(19, 8, 0, 30), S(19, 10, 0, 100, charging: true), S(19, 11, 0, 100), S(19, 20, 0, 50)], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(50, day.Discharged);
+        Assert.Equal(70, day.Charged);
+    }
+
+    [Fact]
+    public void EveryPlugInOfADayIsAddedUp()
+    {
+        // 30 to 100, down to 95, up to 100, down to 97.
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            S(19, 8, 0, 30),
+            S(19, 10, 0, 100, charging: true),
+            S(19, 11, 0, 100),
+            S(19, 13, 0, 95),
+            S(19, 13, 30, 100, charging: true),
+            S(19, 14, 0, 100),
+            S(19, 20, 0, 97)
+        ], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(8, day.Discharged);
+        Assert.Equal(75, day.Charged);
+    }
+
+    [Fact]
+    public void ABounceIsNeitherDischargedNorCharged()
+    {
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(19, 8, 0, 50), S(19, 9, 0, 51), S(19, 10, 0, 50), S(19, 11, 0, 48)], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(2, day.Discharged);
+        Assert.Equal(0, day.Charged);
+    }
+
+    [Fact]
+    public void AnUnseenChargeWithinADayCountsAsCharged()
+    {
+        var report = BatteryAnalyticsCalculator.Calculate([S(19, 8, 0, 40), S(19, 9, 0, 80), S(19, 18, 0, 75)], Now, Zone);
+
+        var day = DayOf(report, 19);
+        Assert.Equal(5, day.Discharged);
+        Assert.Equal(40, day.Charged);
+    }
+
+    [Fact]
+    public void TheChangeBetweenTwoDaysBelongsToNeither()
+    {
+        // 80 at the end of the 17th, the PC off on the 18th, then charging from 20 on the 19th.
+        var report = BatteryAnalyticsCalculator.Calculate(
+            [S(17, 8, 0, 90), S(17, 20, 0, 80), S(19, 8, 0, 20, charging: true), S(19, 10, 0, 60, charging: true)], Now, Zone);
+
+        Assert.Equal(10, DayOf(report, 17).Discharged);
+        Assert.Equal(0, DayOf(report, 19).Discharged);
+        Assert.Equal(40, DayOf(report, 19).Charged);
+    }
+
+    [Fact]
     public void DaysTheComputerWasOffHaveNoValues()
     {
         // Monday 100%, the PC off Tuesday to Friday, Saturday 70%.

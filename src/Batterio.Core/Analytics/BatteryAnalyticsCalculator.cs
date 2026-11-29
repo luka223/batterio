@@ -9,7 +9,11 @@ namespace Batterio.Core.Analytics;
 /// <para>
 /// <b>Chart.</b> The last <see cref="ChartDays"/> local days including today. Each day shows its first and its last reading
 /// (charging readings included). A day without readings, such as one the PC was off, has no values. A day is marked as charged
-/// when it had a charging reading or an unseen charge.
+/// when it had a charging reading or an unseen charge. Each day also sums what it discharged and charged between its own readings,
+/// over every plug-in of the day: 30 charged to 100, down to 95, charged to 100, down to 97 is 8 discharged and 75 charged. A
+/// rise counts as charged when either reading is charging or it is an unseen charge; any other rise is a bounce and is ignored,
+/// and a drop counts only below the lowest level since the day began or since its latest charge. The change between the last
+/// reading of one day and the first of the next belongs to neither day.
 /// </para>
 /// <para>
 /// <b>Charges.</b> An observed charge is a run of consecutive charging readings. It ended at the first non-charging reading after
@@ -64,10 +68,22 @@ public static class BatteryAnalyticsCalculator
         {
             var sample = ordered[index];
             var day = GetDay(days, sample.RecordedAt, zone);
-            day.First ??= sample.Percentage;
+            var previous = index > 0 ? ordered[index - 1] : null;
+            var unseenCharge = !sample.IsCharging && previous is { IsCharging: false } && IsUnobservedCharge(previous, sample);
+
+            if (day.First is null)
+            {
+                day.First = sample.Percentage;
+                day.Floor = sample.Percentage;
+            }
+            else
+            {
+                // Readings are in time order, so a day that already has a reading also has the previous one.
+                day.Add(previous!, sample, unseenCharge);
+            }
+
             day.Last = sample.Percentage;
 
-            var previous = index > 0 ? ordered[index - 1] : null;
             if (sample.IsCharging)
             {
                 day.WasCharged = true;
@@ -76,7 +92,7 @@ public static class BatteryAnalyticsCalculator
                     charges.Add(ObservedCharge(ordered, index, now));
                 }
             }
-            else if (previous is { IsCharging: false } && IsUnobservedCharge(previous, sample))
+            else if (unseenCharge)
             {
                 day.WasCharged = true;
                 charges.Add(new ChargeInfo(sample.RecordedAt, sample.Percentage, IsChargingNow: false));
@@ -89,7 +105,7 @@ public static class BatteryAnalyticsCalculator
         {
             var date = today.AddDays(-offset);
             chart.Add(days.TryGetValue(date, out var day)
-                ? new DailyUsage(date, day.First, day.Last, day.WasCharged)
+                ? new DailyUsage(date, day.First, day.Last, day.WasCharged, day.Discharged, day.Charged)
                 : new DailyUsage(date, null, null, WasCharged: false));
         }
 
@@ -235,5 +251,26 @@ public static class BatteryAnalyticsCalculator
         public int? First;
         public int? Last;
         public bool WasCharged;
+        public int Discharged;
+        public int Charged;
+
+        /// <summary>The lowest level since the day's first reading or its latest charge.</summary>
+        public int Floor;
+
+        /// <summary>Adds the change from one reading of the day to the next.</summary>
+        public void Add(BatterySample previous, BatterySample current, bool unseenCharge)
+        {
+            var change = current.Percentage - previous.Percentage;
+            if (change > 0 && (current.IsCharging || previous.IsCharging || unseenCharge))
+            {
+                Charged += change;
+                Floor = current.Percentage;
+            }
+            else if (current.Percentage < Floor)
+            {
+                Discharged += Floor - current.Percentage;
+                Floor = current.Percentage;
+            }
+        }
     }
 }
