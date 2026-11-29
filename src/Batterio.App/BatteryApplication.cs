@@ -1,5 +1,6 @@
 using Batterio.Core;
 using Batterio.Core.Abstractions;
+using Batterio.Core.Analytics;
 using Batterio.Core.Notifications;
 using Batterio.Core.Updates;
 using Batterio.App.Windows;
@@ -15,6 +16,7 @@ public sealed class BatteryApplication : IAsyncDisposable
     private readonly WindowCoordinator _windows;
     private readonly DeviceSelectionCoordinator _selection;
     private readonly BatteryNotificationCoordinator _batteryNotifications;
+    private readonly AnalyticsCoordinator _analytics;
     private readonly IStartupRegistrationService _startupRegistration;
     private readonly IBatterioLog _log;
     private readonly ILogger<BatteryApplication> _logger;
@@ -36,6 +38,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         PollingCoordinator polling,
         DeviceSelectionCoordinator selection,
         BatteryNotificationCoordinator batteryNotifications,
+        AnalyticsCoordinator analytics,
         ITrayService tray,
         ITaskbarStripService strip,
         WindowCoordinator windows,
@@ -54,6 +57,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         _polling = polling;
         _selection = selection;
         _batteryNotifications = batteryNotifications;
+        _analytics = analytics;
         _tray = tray;
         _strip = strip;
         _windows = windows;
@@ -63,7 +67,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         _log = log;
         _logger = logger;
         _boundedExit = new BoundedCleanupProcessExit(_processTerminator);
-        ViewModel = new BatteryViewModel(_polling);
+        ViewModel = new BatteryViewModel(_polling, _analytics);
         _windows.SetViewModel(ViewModel);
         _tray.ActionRaised += OnTrayAction;
         _tray.SystemResumed += OnSystemResumed;
@@ -172,7 +176,27 @@ public sealed class BatteryApplication : IAsyncDisposable
 
     private async Task StartSelectionAndPollingAsync()
     {
+        // Analytics is optional and off unless the user opted in. It starts before the selection so the first
+        // reads are captured, and nothing it does may stop Batterio from starting.
+        try
+        {
+            _analytics.Start();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Log(BatterioLogLevel.Warning, "Battery analytics could not be started.", exception);
+        }
+
         await _selection.StartAsync().ConfigureAwait(false);
+        try
+        {
+            await _analytics.OnSettingsLoadedAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Log(BatterioLogLevel.Warning, "Battery analytics could not check its stored history.", exception);
+        }
+
         _logger.LogInformation("Batterio started with receiver discovery enabled.");
     }
 
@@ -204,6 +228,16 @@ public sealed class BatteryApplication : IAsyncDisposable
         _bluetooth.Dispose();
         await _batteryNotifications.StopAsync().ConfigureAwait(false);
         await _polling.StopAsync(TimeSpan.FromMilliseconds(750)).ConfigureAwait(false);
+        // Every stored sample is already committed, so running out of the exit budget here loses nothing important.
+        try
+        {
+            await _analytics.StopAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Log(BatterioLogLevel.Warning, "Battery analytics did not stop cleanly.", exception);
+        }
+
         // The receivers are used by the polling workers, so they are released once those have stopped.
         await _boltReceivers.DisposeAsync().ConfigureAwait(false);
         await _strip.StopAsync().ConfigureAwait(false);
@@ -221,6 +255,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         _selection.SnapshotChanged -= OnSelectionSnapshotChanged;
         _windows.MenuActionRequested -= OnMenuAction;
         await _batteryNotifications.DisposeAsync().ConfigureAwait(false);
+        await _analytics.StopAsync().ConfigureAwait(false);
         await _selection.DisposeAsync().ConfigureAwait(false);
         await _polling.DisposeAsync().ConfigureAwait(false);
         _deviceChanges.Dispose();

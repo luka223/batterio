@@ -334,6 +334,156 @@ public sealed class SettingsDiscoveryTests
         Assert.True(state.IsOnTaskbar);
     }
 
+    [Fact]
+    public async Task SettingsFilesWithoutTheAnalyticsFlagLoadWithAnalyticsOff()
+    {
+        using var fixture = new TempDirectory();
+        var path = Path.Combine(fixture.Path, "settings.json");
+        await File.WriteAllTextAsync(path, "{\"version\":1,\"deviceSelections\":{\"mouse\":false},\"knownDevices\":[\"mouse\"]}");
+        var store = new JsonUserSettingsStore(path);
+
+        var settings = await store.LoadAsync();
+
+        Assert.False(settings.AnalyticsEnabled);
+        Assert.Equal(1, settings.Version);
+    }
+
+    [Fact]
+    public async Task TheAnalyticsFlagRoundTripsWithoutBumpingTheVersion()
+    {
+        using var fixture = new TempDirectory();
+        var store = new JsonUserSettingsStore(Path.Combine(fixture.Path, "settings.json"));
+
+        await store.SaveAsync(UserSettings.Defaults().WithAnalyticsEnabled(true));
+
+        var json = await File.ReadAllTextAsync(store.FilePath);
+        Assert.Contains("\"analyticsEnabled\": true", json);
+        Assert.Contains("\"version\": 1", json);
+        Assert.True((await store.LoadAsync()).AnalyticsEnabled);
+
+        await store.SaveAsync((await store.LoadAsync()).WithAnalyticsEnabled(false));
+        Assert.False((await store.LoadAsync()).AnalyticsEnabled);
+    }
+
+    [Fact]
+    public void SettingsTransformsPreserveTheAnalyticsFlag()
+    {
+        var settings = UserSettings.Defaults()
+            .WithAnalyticsEnabled(true)
+            .WithTaskbarSelection("mouse", true)
+            .WithDeviceSelection("mouse", false);
+        Assert.True(settings.AnalyticsEnabled);
+
+        Assert.True(settings.WithDeviceSelection("keyboard", false).AnalyticsEnabled);
+        Assert.True(settings.WithTaskbarSelection("keyboard", true).AnalyticsEnabled);
+        Assert.True(settings.WithKnownDevices(new[] { "keyboard" }).AnalyticsEnabled);
+        Assert.True(settings.Normalize().AnalyticsEnabled);
+
+        var off = settings.WithAnalyticsEnabled(false);
+        Assert.False(off.AnalyticsEnabled);
+        Assert.True(off.IsDeviceOnTaskbar("mouse"));
+        Assert.False(off.IsDeviceSelected("mouse"));
+        Assert.True(settings.AnalyticsEnabled);
+    }
+
+    [Fact]
+    public async Task SelectionCoordinatorPersistsAndPublishesTheAnalyticsFlagWithoutChangingPolling()
+    {
+        using var fixture = new TempDirectory();
+        var definition = Definition("first", 0x1000);
+        var provider = new FakeHidProvider { Collections = new[] { Collection(FirstQuery(definition)) } };
+        var registry = new AdapterRegistry(new[] { new TestFactory(definition.AdapterId) });
+        await using var polling = new PollingCoordinator(registry);
+        await using var discovery = new DeviceDiscoveryService(new[] { definition }, registry, provider);
+        await using var store = new JsonUserSettingsStore(Path.Combine(fixture.Path, "settings.json"));
+        await using var selection = new DeviceSelectionCoordinator(new[] { definition }, store, discovery, polling);
+
+        await selection.StartAsync();
+        Assert.False(selection.CurrentSnapshot.AnalyticsEnabled);
+        var published = new List<DeviceSelectionSnapshot>();
+        selection.SnapshotChanged += (_, e) => published.Add(e.Snapshot);
+
+        await selection.SetAnalyticsEnabledAsync(true);
+
+        Assert.True(selection.CurrentSnapshot.AnalyticsEnabled);
+        Assert.Contains(published, snapshot => snapshot.AnalyticsEnabled);
+        Assert.True((await store.LoadAsync()).AnalyticsEnabled);
+        Assert.Single(polling.States);
+
+        // Other settings writes keep the flag.
+        await selection.SetDeviceOnTaskbarAsync(definition.Id, true);
+        Assert.True(selection.CurrentSnapshot.AnalyticsEnabled);
+        Assert.True((await store.LoadAsync()).AnalyticsEnabled);
+
+        await selection.SetAnalyticsEnabledAsync(false);
+        Assert.False(selection.CurrentSnapshot.AnalyticsEnabled);
+        Assert.False((await store.LoadAsync()).AnalyticsEnabled);
+    }
+
+    [Fact]
+    public async Task TheStoreReportsWhyTheDefaultsAreInUseOnlyWhenAFileCouldNotBeLoaded()
+    {
+        using var fixture = new TempDirectory();
+        var path = Path.Combine(fixture.Path, "settings.json");
+        var store = new JsonUserSettingsStore(path);
+
+        await store.LoadAsync();
+        Assert.Null(store.LastLoadError);
+
+        await File.WriteAllTextAsync(path, "{ not json");
+        await store.LoadAsync();
+        Assert.False(string.IsNullOrWhiteSpace(store.LastLoadError));
+
+        await File.WriteAllTextAsync(path, "{\"version\":99,\"deviceSelections\":{}}");
+        await store.LoadAsync();
+        Assert.False(string.IsNullOrWhiteSpace(store.LastLoadError));
+
+        await File.WriteAllTextAsync(path, "{\"version\":1,\"deviceSelections\":{}}");
+        await store.LoadAsync();
+        Assert.Null(store.LastLoadError);
+    }
+
+    [Fact]
+    public async Task SelectionCoordinatorPublishesTheSettingsLoadErrorForTheWholeRun()
+    {
+        var definition = Definition("first", 0x1000);
+        var provider = new FakeHidProvider { Collections = new[] { Collection(FirstQuery(definition)) } };
+        var registry = new AdapterRegistry(new[] { new TestFactory(definition.AdapterId) });
+        await using var polling = new PollingCoordinator(registry);
+        await using var discovery = new DeviceDiscoveryService(new[] { definition }, registry, provider);
+        var store = new FailingSettingsStore { LastLoadError = "Unexpected character" };
+        await using var selection = new DeviceSelectionCoordinator(new[] { definition }, store, discovery, polling);
+        Assert.Null(selection.CurrentSnapshot.SettingsLoadError);
+
+        await selection.StartAsync();
+        Assert.Equal("Unexpected character", selection.CurrentSnapshot.SettingsLoadError);
+
+        // Later saves replace the file, but the user is still told that this run started from the defaults.
+        await selection.SetDeviceOnTaskbarAsync(definition.Id, true);
+        Assert.Equal("Unexpected character", selection.CurrentSnapshot.SettingsLoadError);
+    }
+
+    [Fact]
+    public async Task AFailedAnalyticsSaveLeavesTheFlagUnchanged()
+    {
+        var definition = Definition("first", 0x1000);
+        var provider = new FakeHidProvider { Collections = new[] { Collection(FirstQuery(definition)) } };
+        var registry = new AdapterRegistry(new[] { new TestFactory(definition.AdapterId) });
+        await using var polling = new PollingCoordinator(registry);
+        await using var discovery = new DeviceDiscoveryService(new[] { definition }, registry, provider);
+        var store = new FailingSettingsStore();
+        await using var selection = new DeviceSelectionCoordinator(new[] { definition }, store, discovery, polling);
+        await selection.StartAsync();
+        store.FailSaves = true;
+
+        await Assert.ThrowsAsync<IOException>(() => selection.SetAnalyticsEnabledAsync(true));
+
+        Assert.False(selection.CurrentSnapshot.AnalyticsEnabled);
+        store.FailSaves = false;
+        await selection.SetAnalyticsEnabledAsync(true);
+        Assert.True(selection.CurrentSnapshot.AnalyticsEnabled);
+    }
+
     // --- routed devices (Bluetooth and Logi Bolt) ---
 
     private const string BoltPath = FakeHidpp.ReceiverLongPath;
@@ -789,6 +939,30 @@ public sealed class SettingsDiscoveryTests
             Task.FromResult(new BatteryReading(50, BatteryChargeState.NotCharging));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FailingSettingsStore : IUserSettingsStore
+    {
+        private UserSettings _saved = UserSettings.Defaults();
+
+        public string FilePath => "settings.json";
+
+        public bool FailSaves { get; set; }
+
+        public string? LastLoadError { get; set; }
+
+        public Task<UserSettings> LoadAsync(CancellationToken cancellationToken = default) => Task.FromResult(_saved);
+
+        public Task SaveAsync(UserSettings settings, CancellationToken cancellationToken = default)
+        {
+            if (FailSaves)
+            {
+                return Task.FromException(new IOException("disk full"));
+            }
+
+            _saved = settings;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class RecordingLog : IBatterioLog

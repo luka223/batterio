@@ -7,6 +7,12 @@
     <Grid RowDefinitions="*,Auto">
         <ScrollView>
             <VerticalStackLayout Padding="28" Spacing="22">
+                <Border IsVisible="{Binding HasSettingsLoadError}" Padding="12" StrokeThickness="1"
+                        StrokeShape="RoundRectangle 8" Stroke="#DC2626"
+                        BackgroundColor="{AppThemeBinding Light=#FEF2F2, Dark=#450A0A}">
+                    <Label Text="{Binding SettingsLoadBanner}" TextColor="{AppThemeBinding Light=#B91C1C, Dark=#FCA5A5}"
+                           FontSize="13" LineBreakMode="WordWrap" />
+                </Border>
                 <Label Text="General" FontSize="22" FontAttributes="Bold" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
                     <VerticalStackLayout Spacing="3" VerticalOptions="Center">
@@ -58,6 +64,29 @@
                 <Label Text="Startup registration status is unavailable."
                        IsVisible="{Binding IsStartupUnavailable}" Opacity="0.7" FontSize="12" />
                 <Label Text="{Binding StartupError}" IsVisible="{Binding HasStartupError}"
+                       TextColor="#DC2626" FontSize="12" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+                    <VerticalStackLayout Spacing="3">
+                        <Label Text="Battery analytics" FontSize="15" />
+                        <Label Text="Keeps a history of battery levels on this PC. Click a device in the popup to see its daily use and battery life."
+                               FontSize="12" Opacity="0.65" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                    <CheckBox Grid.Column="1" IsChecked="{Binding IsAnalyticsEnabled, Mode=TwoWay}"
+                              IsEnabled="{Binding IsAnalyticsAvailable}"
+                              CheckedChanged="OnAnalyticsCheckedChanged"
+                              VerticalOptions="Center"
+                              SemanticProperties.Description="Battery analytics" />
+                </Grid>
+                <VerticalStackLayout Spacing="8" IsVisible="{Binding HasSettingsLoadError}">
+                    <Label Text="settings.json wasn't loaded successfully, so analytics is shown as off and your choice may not be reflected here. Existing analytics history was not deleted."
+                           TextColor="#D97706" FontSize="12" LineBreakMode="WordWrap" />
+                    <local:AccentButton Text="Delete analytics.db" Clicked="OnDeleteAnalyticsHistoryClicked"
+                                        IsVisible="{Binding CanDeleteAnalyticsHistory}"
+                                        HorizontalOptions="Start" />
+                </VerticalStackLayout>
+                <Label Text="{Binding AnalyticsNotice}" IsVisible="{Binding HasAnalyticsNotice}"
+                       Opacity="0.7" FontSize="12" LineBreakMode="WordWrap" />
+                <Label Text="{Binding AnalyticsError}" IsVisible="{Binding HasAnalyticsError}"
                        TextColor="#DC2626" FontSize="12" />
 
                 <BoxView HeightRequest="1" Opacity="0.2" />

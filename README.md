@@ -27,6 +27,24 @@ Devices can also show their battery level on the taskbar, next to the system tra
 
 The strip is shown on the primary taskbar only, and only while the taskbar is at the bottom of the screen. On a crowded, left-aligned taskbar it can overlap pinned apps.
 
+### Analytics
+
+Batterio can keep a history of your devices' battery levels and show how fast each one drains. It is **opt-in and off by default**: nothing is recorded, and no file is created, until you tick **Battery analytics** in **Settings**.
+
+While it is on, click a device in the popup to open its analytics window: a bar chart of the battery used on each of the last 10 days, **Last charged on**, **Charged to** and **Average battery life** (how many days a full battery lasts).
+
+- **What is recorded:** each device's battery percentage and charging flag, with a time, whenever it changes and at least every 30 minutes while Batterio runs and the device answers. Only the headset battery of the SteelSeries Arctis Nova Pro Omni is recorded, not the reserve battery.
+- **Where:** `%LocalAppData%\Batterio\analytics.db`, a local SQLite file. It is never sent anywhere.
+- **How long:** one year. Older samples are removed automatically.
+- **Turning it off:** unticking the box asks for confirmation, then stops recording and permanently deletes the analytics file. If a file is in use at that moment, it is removed the next time Batterio starts. Analytics being off at start also removes any file left behind, except when `settings.json` could not be loaded: Batterio then uses default settings (and says so at the top of Settings), cannot tell whether you had analytics on, and keeps `analytics.db`. Settings then offers a **Delete analytics.db** button.
+
+How the numbers are worked out:
+
+- Days are local days. A day with no recorded data shows `–`, a day with data but no drop shows `0%`, and today counts as a day so far. A lightning bolt marks a day with a charge.
+- **Battery used per day** adds up the drops in level. A small bounce up (voltage-based levels move by a point or two) is ignored, so `50 → 51 → 50` counts as 0%. A rise of 10 points or more between two readings while not charging is treated as a charge that happened unseen (another PC, or a swapped headset battery) and starts a new discharge.
+- **Last charged on** is when the latest charge ended, or **Charging now**. **Charged to** is the highest level of that charge (**so far** while it is still charging).
+- **Average battery life** is `100 / average daily use` over the last 30 complete days, leaving out today, the device's first day, days with no data and days spent entirely on a charger. It shows **Not enough data yet** until at least 3 days and 5 percentage points of use have been recorded.
+
 ## Screenshots
 
 - **Popup**
@@ -48,6 +66,10 @@ The strip is shown on the primary taskbar only, and only while the taskbar is at
 - **Settings**
 
   ![Settings](docs/screenshots/settings4.png)
+
+- **Analytics**
+
+  ![Analytics](docs/screenshots/analytics.png)
 
 ## Technologies
 
@@ -131,6 +153,7 @@ For manual release, run the single-file publish script, and attach the resulting
 ## Data and diagnostics
 
 - Settings: `%LocalAppData%\Batterio\settings.json`
+- Battery analytics history (only while analytics is on): `%LocalAppData%\Batterio\analytics.db`
 - Logs: `%LocalAppData%\Batterio\Logs\` (`batterio.log`, `startup.log`)
 - Set `BATTERIO_TRACE_HID=1` to log raw HID packets.
 - To fully remove the app, also delete `%AppData%\Microsoft\Windows\Start Menu\Programs\Batterio.lnk` and `HKCU\Software\Classes\CLSID\{B68D18D7-6B67-4C24-993C-B597D789E895}`.

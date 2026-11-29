@@ -18,6 +18,7 @@ public sealed class DeviceSelectionCoordinator : IAsyncDisposable
     private readonly object _stateGate = new();
     private readonly HashSet<string> _sessionKnownDeviceIds = new(StringComparer.OrdinalIgnoreCase);
     private UserSettings _settings = UserSettings.Defaults();
+    private string? _settingsLoadError;
     private DeviceDiscoverySnapshot _discoverySnapshot;
     private DeviceSelectionSnapshot _snapshot;
     private long _revision;
@@ -100,6 +101,7 @@ public sealed class DeviceSelectionCoordinator : IAsyncDisposable
             }
 
             _settings = await _settingsStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+            _settingsLoadError = _settingsStore.LastLoadError;
             _started = true;
             SetLoadingSnapshot(true);
         }
@@ -163,6 +165,27 @@ public sealed class DeviceSelectionCoordinator : IAsyncDisposable
 
             // The in-memory preference is committed only after durable storage succeeds.
             // Polling is unaffected by the taskbar preference, so it is not reconciled.
+            _settings = updated;
+            _discoverySnapshot = _discovery.CurrentSnapshot;
+            PublishSelectionSnapshot(CreateSnapshot(isLoading: false));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SetAnalyticsEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        await StartAsync(cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var updated = _settings.WithAnalyticsEnabled(enabled);
+            await _settingsStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+
+            // The in-memory preference is committed only after durable storage succeeds.
+            // Polling is unaffected by the analytics preference, so it is not reconciled.
             _settings = updated;
             _discoverySnapshot = _discovery.CurrentSnapshot;
             PublishSelectionSnapshot(CreateSnapshot(isLoading: false));
@@ -420,7 +443,8 @@ public sealed class DeviceSelectionCoordinator : IAsyncDisposable
                 Error = device.Error
             })
             .ToArray();
-        return new DeviceSelectionSnapshot(++_revision, isLoading, devices);
+        return new DeviceSelectionSnapshot(++_revision, isLoading, devices,
+            analyticsEnabled: _settings.AnalyticsEnabled, settingsLoadError: _settingsLoadError);
     }
 
     private void SetLoadingSnapshot(bool isLoading)

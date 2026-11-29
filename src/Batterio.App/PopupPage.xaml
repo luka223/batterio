@@ -31,7 +31,15 @@
                 </CollectionView.EmptyView>
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
-                        <Grid Padding="0,10" ColumnDefinitions="56,*,Auto" ColumnSpacing="10">
+                        <Border StrokeThickness="0" StrokeShape="RoundRectangle 8" Padding="6,10" Margin="-6,0"
+                                BackgroundColor="Transparent"
+                                ToolTipProperties.Text="{Binding AnalyticsToolTip}">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnDeviceTapped" />
+                                <PointerGestureRecognizer PointerEntered="OnDevicePointerEntered"
+                                                          PointerExited="OnDevicePointerExited" />
+                            </Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="56,*,Auto" ColumnSpacing="10">
                             <Image Source="{Binding PhotoSource}" WidthRequest="52" HeightRequest="52"
                                    HorizontalOptions="Center" VerticalOptions="Center" />
                             <Label Grid.Column="1" Text="{Binding Name}" FontAttributes="Bold"
@@ -58,6 +66,7 @@
                                        IsVisible="{Binding IsReservePercentageVisible}" />
                             </Grid>
                         </Grid>
+                        </Border>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>

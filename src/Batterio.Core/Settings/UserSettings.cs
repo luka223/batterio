@@ -27,6 +27,10 @@ public sealed class UserSettings
     public HashSet<string> KnownDevices { get; init; } =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // Opt-in battery analytics. Additive: older settings files omit it and load as false.
+    [JsonPropertyName("analyticsEnabled")]
+    public bool AnalyticsEnabled { get; init; }
+
     public static UserSettings Defaults() => new();
 
     public bool IsDeviceSelected(string deviceId)
@@ -59,7 +63,8 @@ public sealed class UserSettings
             Version = Version,
             DeviceSelections = selections,
             TaskbarSelections = CopyTaskbarSelections(),
-            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase)
+            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
+            AnalyticsEnabled = AnalyticsEnabled
         };
     }
 
@@ -73,7 +78,8 @@ public sealed class UserSettings
             Version = Version,
             DeviceSelections = new Dictionary<string, bool>(DeviceSelections, StringComparer.OrdinalIgnoreCase),
             TaskbarSelections = taskbar,
-            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase)
+            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
+            AnalyticsEnabled = AnalyticsEnabled
         };
     }
 
@@ -99,9 +105,20 @@ public sealed class UserSettings
             Version = Version,
             DeviceSelections = selections,
             TaskbarSelections = taskbar,
-            KnownDevices = known
+            KnownDevices = known,
+            AnalyticsEnabled = AnalyticsEnabled
         };
     }
+
+    public UserSettings WithAnalyticsEnabled(bool enabled) =>
+        new()
+        {
+            Version = Version,
+            DeviceSelections = new Dictionary<string, bool>(DeviceSelections, StringComparer.OrdinalIgnoreCase),
+            TaskbarSelections = CopyTaskbarSelections(),
+            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
+            AnalyticsEnabled = enabled
+        };
 
     public UserSettings Normalize()
     {
@@ -137,7 +154,8 @@ public sealed class UserSettings
             Version = Version,
             DeviceSelections = selections,
             TaskbarSelections = taskbar,
-            KnownDevices = known
+            KnownDevices = known,
+            AnalyticsEnabled = AnalyticsEnabled
         };
     }
 

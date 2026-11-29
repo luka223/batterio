@@ -154,5 +154,7 @@ public sealed class ConfigurationPathProvider
 
     public string SettingsFilePath => Path.Combine(DirectoryPath, "settings.json");
 
+    public string AnalyticsDatabasePath => Path.Combine(DirectoryPath, "analytics.db");
+
     public string LogsDirectoryPath => Path.Combine(DirectoryPath, "Logs");
 }

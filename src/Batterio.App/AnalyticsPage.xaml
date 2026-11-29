@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Batterio.App"
+             x:Class="Batterio.App.AnalyticsPage"
+             x:DataType="local:AnalyticsViewModel"
+             Title="Batterio Analytics">
+    <ScrollView>
+        <VerticalStackLayout Padding="24" Spacing="18">
+            <Grid ColumnDefinitions="56,*" ColumnSpacing="14">
+                <Image Source="{Binding PhotoSource}" WidthRequest="56" HeightRequest="56"
+                       HorizontalOptions="Center" VerticalOptions="Center" />
+                <Label Grid.Column="1" Text="{Binding Name}" FontSize="20" FontAttributes="Bold"
+                       VerticalOptions="Center" LineBreakMode="TailTruncation" />
+            </Grid>
+
+            <Border Padding="14" StrokeThickness="1" StrokeShape="RoundRectangle 12"
+                    Stroke="{AppThemeBinding Light=#E4E4E7, Dark=#3F3F46}"
+                    BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#18181B}">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="Battery used per day" FontSize="15" FontAttributes="Bold" />
+                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center"
+                                           BindableLayout.ItemsSource="{Binding Bars}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="local:AnalyticsBarViewModel">
+                                <VerticalStackLayout WidthRequest="38" Spacing="2"
+                                                     ToolTipProperties.Text="{Binding Description}"
+                                                     SemanticProperties.Description="{Binding Description}">
+                                    <Label Text="{Binding Value}" FontSize="11" HorizontalTextAlignment="Center"
+                                           FontAttributes="Bold" />
+                                    <Grid HeightRequest="120">
+                                        <BoxView IsVisible="{Binding HasData}" VerticalOptions="End"
+                                                 HorizontalOptions="Center" WidthRequest="24" HeightRequest="120"
+                                                 CornerRadius="4" Opacity="0.12"
+                                                 Color="{AppThemeBinding Light=#71717A, Dark=#A1A1AA}" />
+                                        <BoxView IsVisible="{Binding HasData}" VerticalOptions="End"
+                                                 HorizontalOptions="Center" WidthRequest="24"
+                                                 HeightRequest="{Binding BarHeight}" CornerRadius="4,4,0,0"
+                                                 Color="{AppThemeBinding Light=#2563EB, Dark=#93C5FD}" />
+                                        <BoxView IsVisible="{Binding HasNoData}" VerticalOptions="End"
+                                                 HorizontalOptions="Center" WidthRequest="24" HeightRequest="3"
+                                                 Opacity="0.25"
+                                                 Color="{AppThemeBinding Light=#71717A, Dark=#A1A1AA}" />
+                                    </Grid>
+                                    <Label Text="{Binding DayLabel}" FontSize="11" HorizontalTextAlignment="Center" />
+                                    <Label Text="{Binding DateLabel}" FontSize="11" Opacity="0.6"
+                                           HorizontalTextAlignment="Center" />
+                                    <Label Text="&#xE945;" FontFamily="Segoe Fluent Icons" FontSize="12"
+                                           HorizontalTextAlignment="Center" HeightRequest="14"
+                                           Opacity="{Binding WasCharged, Converter={x:Static local:ChargedOpacityConverter.Instance}}"
+                                           TextColor="{AppThemeBinding Light=#16A34A, Dark=#4ADE80}" />
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </HorizontalStackLayout>
+                    <Label Text="No data yet &#x2013; Batterio records battery levels while it runs."
+                           IsVisible="{Binding HasNoSamples}" FontSize="12" Opacity="0.7"
+                           LineBreakMode="WordWrap" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Grid ColumnDefinitions="170,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
+                <Label Text="Last charged on:" FontSize="14" Opacity="0.75" />
+                <Label Grid.Column="1" Text="{Binding LastChargedText}" FontSize="14" FontAttributes="Bold"
+                       LineBreakMode="WordWrap" />
+                <Label Grid.Row="1" Text="Charged to:" FontSize="14" Opacity="0.75" />
+                <Label Grid.Row="1" Grid.Column="1" Text="{Binding ChargedToText}" FontSize="14" FontAttributes="Bold" />
+                <Label Grid.Row="2" Text="Average battery life:" FontSize="14" Opacity="0.75" />
+                <Label Grid.Row="2" Grid.Column="1" Text="{Binding AverageLifeText}" FontSize="14" FontAttributes="Bold"
+                       LineBreakMode="WordWrap" />
+            </Grid>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

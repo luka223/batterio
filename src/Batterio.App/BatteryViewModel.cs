@@ -3,22 +3,26 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Batterio.Core;
+using Batterio.Core.Analytics;
 
 namespace Batterio.App;
 
 public sealed class BatteryViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly PollingCoordinator _polling;
+    private readonly AnalyticsCoordinator _analytics;
     private string? _startupError;
     private bool _isRefreshing;
     private long _lastSnapshotRevision;
 
-    public BatteryViewModel(PollingCoordinator polling)
+    public BatteryViewModel(PollingCoordinator polling, AnalyticsCoordinator analytics)
     {
         _polling = polling;
+        _analytics = analytics;
         Devices = new ObservableCollection<DeviceStateViewModel>();
         RefreshAllCommand = new Command(async () => await RefreshAllAsync());
         _polling.SnapshotChanged += OnSnapshotChanged;
+        _analytics.EnabledChanged += OnAnalyticsEnabledChanged;
         var current = _polling.CurrentSnapshot;
         if (current.Revision > 0)
         {
@@ -78,6 +82,7 @@ public sealed class BatteryViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         _polling.SnapshotChanged -= OnSnapshotChanged;
+        _analytics.EnabledChanged -= OnAnalyticsEnabledChanged;
     }
 
     private async Task RefreshAllAsync()
@@ -99,6 +104,18 @@ public sealed class BatteryViewModel : INotifyPropertyChanged, IDisposable
         {
             IsRefreshing = false;
         }
+    }
+
+    private void OnAnalyticsEnabledChanged(object? sender, EventArgs e)
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            var enabled = _analytics.IsEnabled;
+            foreach (var device in Devices)
+            {
+                device.SetAnalyticsEnabled(enabled);
+            }
+        });
     }
 
     private void OnSnapshotChanged(object? sender, PollingSnapshotChangedEventArgs e)
@@ -142,7 +159,9 @@ public sealed class BatteryViewModel : INotifyPropertyChanged, IDisposable
 
             if (existingIndex < 0)
             {
-                Devices.Insert(Math.Min(index, Devices.Count), new DeviceStateViewModel(state));
+                var created = new DeviceStateViewModel(state);
+                created.SetAnalyticsEnabled(_analytics.IsEnabled);
+                Devices.Insert(Math.Min(index, Devices.Count), created);
             }
             else
             {
@@ -171,6 +190,7 @@ public sealed class DeviceStateViewModel : INotifyPropertyChanged
     private DeviceBatteryState _state;
     private BatteryPresentation _presentation;
     private BatteryPresentation _reservePresentation;
+    private bool _canOpenAnalytics;
 
     public DeviceStateViewModel(DeviceBatteryState state)
     {
@@ -218,6 +238,24 @@ public sealed class DeviceStateViewModel : INotifyPropertyChanged
 
     public string BatteryDescription =>
         BatteryPresentationRules.GetAccessibilityDescription(Name, _state.Reading, HasReserveBattery);
+
+    /// <summary>A row opens the analytics window only while analytics is on.</summary>
+    public bool CanOpenAnalytics => _canOpenAnalytics;
+
+    /// <summary>Null while analytics is off, so no tooltip shows.</summary>
+    public string? AnalyticsToolTip => _canOpenAnalytics ? "Show battery analytics" : null;
+
+    public void SetAnalyticsEnabled(bool enabled)
+    {
+        if (_canOpenAnalytics == enabled)
+        {
+            return;
+        }
+
+        _canOpenAnalytics = enabled;
+        OnPropertyChanged(nameof(CanOpenAnalytics));
+        OnPropertyChanged(nameof(AnalyticsToolTip));
+    }
 
     public void Update(DeviceBatteryState state)
     {

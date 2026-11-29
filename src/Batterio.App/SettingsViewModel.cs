@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Batterio.Core;
 using Batterio.Core.Abstractions;
+using Batterio.Core.Analytics;
 using Batterio.Core.Updates;
 using Batterio.App.Windows;
 
@@ -13,7 +14,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     private readonly DeviceSelectionCoordinator _selection;
     private readonly IStartupRegistrationService _startup;
     private readonly UpdateCoordinator _updates;
+    private readonly AnalyticsCoordinator _analytics;
     private UpdateSnapshot _update;
+    private bool _isAnalyticsEnabled;
+    private bool _isAnalyticsPending;
+    private string? _analyticsError;
+    private string? _analyticsNotice;
+    private string? _settingsLoadError;
     private bool _isLoading = true;
     private bool _isStartupKnown;
     private bool _isStartupRegistered;
@@ -25,11 +32,15 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public SettingsViewModel(
         DeviceSelectionCoordinator selection,
         IStartupRegistrationService startup,
-        UpdateCoordinator updates)
+        UpdateCoordinator updates,
+        AnalyticsCoordinator analytics)
     {
         _selection = selection ?? throw new ArgumentNullException(nameof(selection));
         _startup = startup ?? throw new ArgumentNullException(nameof(startup));
         _updates = updates ?? throw new ArgumentNullException(nameof(updates));
+        _analytics = analytics ?? throw new ArgumentNullException(nameof(analytics));
+        _isAnalyticsEnabled = _selection.CurrentSnapshot.AnalyticsEnabled;
+        _settingsLoadError = _selection.CurrentSnapshot.SettingsLoadError;
         Devices = new ObservableCollection<DeviceSelectionItemViewModel>();
         _selection.SnapshotChanged += OnSelectionSnapshotChanged;
         _update = _updates.Current;
@@ -156,9 +167,98 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
     public bool HasUpdateError => !string.IsNullOrWhiteSpace(_update.Error);
 
+    /// <summary>The analytics checkbox. Two-way, so a revert (cancelled confirmation, failed save) is a plain assignment under <see cref="IsApplyingAnalytics"/>.</summary>
+    public bool IsAnalyticsEnabled
+    {
+        get => _isAnalyticsEnabled;
+        private set
+        {
+            if (SetField(ref _isAnalyticsEnabled, value))
+            {
+                OnPropertyChanged(nameof(CanDeleteAnalyticsHistory));
+            }
+        }
+    }
+
+    public bool IsAnalyticsPending
+    {
+        get => _isAnalyticsPending;
+        private set
+        {
+            if (SetField(ref _isAnalyticsPending, value))
+            {
+                OnPropertyChanged(nameof(IsAnalyticsAvailable));
+                OnPropertyChanged(nameof(CanDeleteAnalyticsHistory));
+            }
+        }
+    }
+
+    /// <summary>Why settings.json could not be loaded, when it could not and the defaults are in use for this run.</summary>
+    public string? SettingsLoadError
+    {
+        get => _settingsLoadError;
+        private set
+        {
+            if (SetField(ref _settingsLoadError, value))
+            {
+                OnPropertyChanged(nameof(HasSettingsLoadError));
+                OnPropertyChanged(nameof(SettingsLoadBanner));
+                OnPropertyChanged(nameof(CanDeleteAnalyticsHistory));
+            }
+        }
+    }
+
+    public bool HasSettingsLoadError => !string.IsNullOrWhiteSpace(SettingsLoadError);
+
+    public string SettingsLoadBanner =>
+        $"settings.json could not be loaded ({SettingsLoadError}). Batterio is using the default settings instead, and changing any setting replaces the file.";
+
+    /// <summary>
+    /// When the settings could not be loaded, analytics shows as off although it may be on, so its history is kept. The user can delete it
+    /// by hand, but only while analytics is off.
+    /// </summary>
+    public bool CanDeleteAnalyticsHistory =>
+        HasSettingsLoadError && !IsAnalyticsEnabled && !IsAnalyticsPending && _analytics.HasStoredHistory;
+
+    public bool IsAnalyticsAvailable => !IsAnalyticsPending;
+
+    public string? AnalyticsError
+    {
+        get => _analyticsError;
+        private set
+        {
+            if (SetField(ref _analyticsError, value))
+            {
+                OnPropertyChanged(nameof(HasAnalyticsError));
+            }
+        }
+    }
+
+    public bool HasAnalyticsError => !string.IsNullOrWhiteSpace(AnalyticsError);
+
+    public string? AnalyticsNotice
+    {
+        get => _analyticsNotice;
+        private set
+        {
+            if (SetField(ref _analyticsNotice, value))
+            {
+                OnPropertyChanged(nameof(HasAnalyticsNotice));
+            }
+        }
+    }
+
+    public bool HasAnalyticsNotice => !string.IsNullOrWhiteSpace(AnalyticsNotice);
+
     internal bool IsApplyingSnapshot { get; private set; }
 
     internal bool IsApplyingStartup { get; private set; }
+
+    /// <summary>True while the checkbox is being set by code rather than by the user.</summary>
+    internal bool IsApplyingAnalytics { get; private set; }
+
+    /// <summary>What is saved: the checkbox may differ while a confirmation or a save is in progress.</summary>
+    internal bool IsAnalyticsCommitted => _selection.CurrentSnapshot.AnalyticsEnabled;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -216,6 +316,108 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         finally
         {
             IsStartupPending = false;
+        }
+    }
+
+    /// <summary>Turns analytics on. Nothing is deleted, so there is no confirmation. The checkbox goes back off when saving fails.</summary>
+    public async Task EnableAnalyticsAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsAnalyticsPending || IsAnalyticsCommitted)
+        {
+            return;
+        }
+
+        IsAnalyticsPending = true;
+        AnalyticsError = null;
+        AnalyticsNotice = null;
+        try
+        {
+            await _analytics.EnableAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AnalyticsError = exception.Message;
+        }
+        finally
+        {
+            SetAnalyticsChecked(IsAnalyticsCommitted);
+            IsAnalyticsPending = false;
+        }
+    }
+
+    /// <summary>
+    /// Turns analytics off and deletes the history. The caller has confirmed it. The checkbox goes back on when saving fails,
+    /// because then analytics is still on and nothing was deleted.
+    /// </summary>
+    public async Task DisableAnalyticsAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsAnalyticsPending)
+        {
+            return;
+        }
+
+        IsAnalyticsPending = true;
+        AnalyticsError = null;
+        AnalyticsNotice = null;
+        try
+        {
+            var result = await _analytics.DisableAndClearAsync(cancellationToken);
+            if (result == AnalyticsClearResult.DeletionDeferred)
+            {
+                AnalyticsNotice = "Some files are in use and will be removed the next time Batterio starts.";
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AnalyticsError = exception.Message;
+        }
+        finally
+        {
+            SetAnalyticsChecked(IsAnalyticsCommitted);
+            IsAnalyticsPending = false;
+        }
+    }
+
+    /// <summary>Deletes analytics.db by hand. The caller has confirmed it.</summary>
+    public async Task DeleteAnalyticsHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanDeleteAnalyticsHistory)
+        {
+            return;
+        }
+
+        IsAnalyticsPending = true;
+        AnalyticsError = null;
+        AnalyticsNotice = null;
+        try
+        {
+            await _analytics.DeleteHistoryAsync(cancellationToken);
+            AnalyticsNotice = "The analytics history was deleted.";
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AnalyticsError = $"analytics.db could not be deleted: {exception.Message}";
+        }
+        finally
+        {
+            IsAnalyticsPending = false;
+            OnPropertyChanged(nameof(CanDeleteAnalyticsHistory));
+        }
+    }
+
+    /// <summary>The confirmation was cancelled: put the checkbox back to what is saved.</summary>
+    public void RevertAnalyticsToggle() => SetAnalyticsChecked(IsAnalyticsCommitted);
+
+    private void SetAnalyticsChecked(bool value)
+    {
+        IsApplyingAnalytics = true;
+        try
+        {
+            IsAnalyticsEnabled = value;
+        }
+        finally
+        {
+            IsApplyingAnalytics = false;
         }
     }
 
@@ -416,6 +618,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
             OnPropertyChanged(nameof(HasDevices));
             OnPropertyChanged(nameof(HasNoDevices));
+            SettingsLoadError = snapshot.SettingsLoadError;
+            if (!IsAnalyticsPending)
+            {
+                SetAnalyticsChecked(snapshot.AnalyticsEnabled);
+            }
         }
         finally
         {

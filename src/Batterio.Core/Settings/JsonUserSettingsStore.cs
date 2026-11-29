@@ -35,9 +35,12 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore, IAsyncDisposable
 
     public string BackupFilePath { get; }
 
+    public string? LastLoadError { get; private set; }
+
     public async Task<UserSettings> LoadAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        LastLoadError = null;
         if (!File.Exists(FilePath))
         {
             return UserSettings.Defaults();
@@ -74,6 +77,7 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore, IAsyncDisposable
         {
             _log.Log(BatterioLogLevel.Error,
                 $"User settings at '{FilePath}' could not be loaded; using defaults.", exception);
+            LastLoadError = exception.Message;
             return UserSettings.Defaults();
         }
     }

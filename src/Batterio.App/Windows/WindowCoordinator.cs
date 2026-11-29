@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Batterio.Core;
 using Batterio.Core.Abstractions;
+using Batterio.Core.Analytics;
 using Microsoft.UI.Windowing;
 using WinRT.Interop;
 
@@ -27,6 +28,8 @@ public sealed class WindowCoordinator : IWindowCoordinator
 
     private Window? _popupWindow;
     private Window? _settingsWindow;
+    private Window? _analyticsWindow;
+    private AnalyticsCoordinator? _analyticsCoordinator;
     private bool _showRequested;
     private bool _allowClose;
     private long _lastAutoHideTimestamp;
@@ -172,6 +175,47 @@ public sealed class WindowCoordinator : IWindowCoordinator
         });
     }
 
+    public async Task ShowAnalyticsAsync(string deviceId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            var services = _services ?? Application.Current?.Handler?.MauiContext?.Services;
+            if (services?.GetService(typeof(AnalyticsCoordinator)) is not AnalyticsCoordinator analytics || !analytics.IsEnabled)
+            {
+                return;
+            }
+
+            if (_analyticsWindow is { } existing)
+            {
+                if (existing.Page?.BindingContext is AnalyticsViewModel existingViewModel)
+                {
+                    existingViewModel.ShowDevice(deviceId);
+                }
+
+                GetAppWindow(existing)?.Show();
+                Activate(existing);
+                return;
+            }
+
+            if (services.GetService(typeof(AnalyticsViewModel)) is not AnalyticsViewModel viewModel)
+            {
+                return;
+            }
+
+            // Activating this window deactivates the popup, which hides it, and the new window keeps foreground rights.
+            viewModel.ShowDevice(deviceId);
+            var window = new Window(new AnalyticsPage(viewModel)) { Title = "Batterio Analytics" };
+            _analyticsWindow = window;
+            _analyticsCoordinator = analytics;
+            analytics.EnabledChanged += OnAnalyticsEnabledChanged;
+            window.Created += OnAnalyticsCreated;
+            window.Activated += OnAnalyticsActivated;
+            window.Destroying += OnAnalyticsDestroying;
+            Application.Current?.OpenWindow(window);
+        });
+    }
+
     public void HidePopup()
     {
         if (_popupWindow is not null)
@@ -247,6 +291,11 @@ public sealed class WindowCoordinator : IWindowCoordinator
                 Application.Current?.CloseWindow(_settingsWindow);
             }
 
+            if (_analyticsWindow is not null)
+            {
+                Application.Current?.CloseWindow(_analyticsWindow);
+            }
+
             if (_popupWindow is not null)
             {
                 Application.Current?.CloseWindow(_popupWindow);
@@ -316,6 +365,85 @@ public sealed class WindowCoordinator : IWindowCoordinator
         {
             _settingsWindow = null;
         }
+    }
+
+    private void OnAnalyticsCreated(object? sender, EventArgs e)
+    {
+        if (sender is Window window)
+        {
+            ConfigureAnalyticsWindow(window);
+        }
+    }
+
+    private void OnAnalyticsActivated(object? sender, EventArgs e)
+    {
+        if (sender is Window { Page.BindingContext: AnalyticsViewModel viewModel })
+        {
+            _ = viewModel.RefreshAsync();
+        }
+    }
+
+    private void OnAnalyticsDestroying(object? sender, EventArgs e)
+    {
+        if (sender is not Window window)
+        {
+            return;
+        }
+
+        window.Created -= OnAnalyticsCreated;
+        window.Activated -= OnAnalyticsActivated;
+        window.Destroying -= OnAnalyticsDestroying;
+        if (_analyticsCoordinator is { } analytics)
+        {
+            analytics.EnabledChanged -= OnAnalyticsEnabledChanged;
+            _analyticsCoordinator = null;
+        }
+
+        if (window.Page?.BindingContext is AnalyticsViewModel viewModel)
+        {
+            viewModel.Dispose();
+        }
+
+        if (ReferenceEquals(_analyticsWindow, window))
+        {
+            _analyticsWindow = null;
+        }
+    }
+
+    /// <summary>Turning analytics off (or starting to clear it) closes the window: there is nothing left to show.</summary>
+    private void OnAnalyticsEnabledChanged(object? sender, EventArgs e)
+    {
+        if (_analyticsCoordinator?.IsEnabled != false)
+        {
+            return;
+        }
+
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (_analyticsWindow is { } window)
+            {
+                Application.Current?.CloseWindow(window);
+            }
+        });
+    }
+
+    private void ConfigureAnalyticsWindow(Window window)
+    {
+        if (GetAppWindow(window) is not { } appWindow)
+        {
+            return;
+        }
+
+        appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "batterio.ico"));
+        var presenter = OverlappedPresenter.Create();
+        presenter.IsResizable = false;
+        presenter.IsMaximizable = false;
+        appWindow.SetPresenter(presenter);
+        appWindow.IsShownInSwitchers = true;
+        var scale = GetDpiScale(window);
+        appWindow.Resize(new global::Windows.Graphics.SizeInt32(
+            (int)Math.Round(560 * scale),
+            (int)Math.Round(640 * scale)));
     }
 
     private void ConfigureSettingsWindow(Window window)

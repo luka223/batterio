@@ -1,5 +1,6 @@
 using Batterio.Core;
 using Batterio.Core.Abstractions;
+using Batterio.Core.Analytics;
 using Batterio.Core.Notifications;
 using Batterio.Core.Updates;
 using Batterio.App.Windows;
@@ -90,6 +91,18 @@ public static class MauiProgram
             services.GetRequiredService<PollingCoordinator>(),
             services.GetRequiredService<IBatterioLog>(),
             services.GetRequiredService<IDeviceRouteTable>()));
+        builder.Services.AddSingleton<IBatteryHistoryStore>(services => new SqliteBatteryHistoryStore(
+            new ConfigurationPathProvider().AnalyticsDatabasePath,
+            services.GetRequiredService<IBatterioLog>()));
+        builder.Services.AddSingleton(services => new BatteryHistoryRecorder(
+            services.GetRequiredService<PollingCoordinator>(),
+            services.GetRequiredService<IBatteryHistoryStore>(),
+            log: services.GetRequiredService<IBatterioLog>()));
+        builder.Services.AddSingleton(services => new AnalyticsCoordinator(
+            services.GetRequiredService<DeviceSelectionCoordinator>(),
+            services.GetRequiredService<BatteryHistoryRecorder>(),
+            services.GetRequiredService<IBatteryHistoryStore>(),
+            log: services.GetRequiredService<IBatterioLog>()));
         builder.Services.AddSingleton<IStartupRegistry, WindowsStartupRegistry>();
         builder.Services.AddSingleton<IStartupRegistrationService, WindowsStartupRegistrationService>();
         builder.Services.AddSingleton(_ => AppUpdateEnvironment.CreateHttpClient());
@@ -109,6 +122,7 @@ public static class MauiProgram
             services.GetRequiredService<IBatterioLog>()));
         builder.Services.AddSingleton<WindowsUpdateNotifier>();
         builder.Services.AddTransient<SettingsViewModel>();
+        builder.Services.AddTransient<AnalyticsViewModel>();
         builder.Services.AddSingleton<WindowCoordinator>();
         builder.Services.AddSingleton<IWindowCoordinator>(services => services.GetRequiredService<WindowCoordinator>());
         builder.Services.AddSingleton<ITrayService, TrayService>();

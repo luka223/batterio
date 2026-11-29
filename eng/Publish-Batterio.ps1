@@ -138,6 +138,15 @@ foreach ($requiredFile in $requiredWindowsAppSdkFiles) {
     }
 }
 
+# Battery analytics stores its history with SQLite. The self-contained exe zips whatever this folder holds, so a missing
+# native library would only show up on users' machines; fail the release build instead.
+$sqliteNative = Get-ChildItem -LiteralPath $bundleStage -Recurse -File |
+    Where-Object { $_.Name.Equals("e_sqlite3.dll", [StringComparison]::OrdinalIgnoreCase) } |
+    Select-Object -First 1
+if (-not $sqliteNative) {
+    throw "The staged bundle is missing e_sqlite3.dll, which battery analytics needs."
+}
+
 $unexpectedRuntimeConfig = Join-Path $bundleStage "Batterio.App.runtimeconfig.json"
 if (Test-Path -LiteralPath $unexpectedRuntimeConfig -PathType Leaf) {
     throw "The staged bundle contains Batterio.App.runtimeconfig.json; the public launcher must remain NativeAOT."

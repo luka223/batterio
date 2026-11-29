@@ -58,6 +58,70 @@ public partial class SettingsPage : ContentPage
         }
     }
 
+    private async void OnAnalyticsCheckedChanged(object? sender, CheckedChangedEventArgs e)
+    {
+        // CheckedChanged also fires for changes made by code (the initial binding, a revert); only the user's click is acted on.
+        if (ViewModel is not { IsApplyingAnalytics: false, IsAnalyticsPending: false } viewModel ||
+            e.Value == viewModel.IsAnalyticsCommitted)
+        {
+            return;
+        }
+
+        try
+        {
+            if (e.Value)
+            {
+                // Turning it on deletes nothing, so it needs no confirmation.
+                await viewModel.EnableAnalyticsAsync();
+                return;
+            }
+
+            var confirmed = await DisplayAlertAsync(
+                "Turn off analytics?",
+                "Batterio will stop recording battery levels and permanently delete all analytics history stored on this PC. This can't be undone.",
+                "Turn off and delete",
+                "Cancel");
+            if (confirmed)
+            {
+                await viewModel.DisableAnalyticsAsync();
+            }
+            else
+            {
+                viewModel.RevertAnalyticsToggle();
+            }
+        }
+        catch (Exception)
+        {
+            // The view model reports its own failures; never let an exception escape an async void handler.
+            viewModel.RevertAnalyticsToggle();
+        }
+    }
+
+    private async void OnDeleteAnalyticsHistoryClicked(object? sender, EventArgs e)
+    {
+        if (ViewModel is not { CanDeleteAnalyticsHistory: true } viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            var confirmed = await DisplayAlertAsync(
+                "Delete analytics history?",
+                "This permanently deletes analytics.db, the battery history stored on this PC. This can't be undone.",
+                "Delete",
+                "Cancel");
+            if (confirmed)
+            {
+                await viewModel.DeleteAnalyticsHistoryAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // The view model reports its own failures; never let an exception escape an async void handler.
+        }
+    }
+
     private void OnDeviceCheckedChanged(object? sender, CheckedChangedEventArgs e)
     {
         var viewModel = ViewModel;

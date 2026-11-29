@@ -26,12 +26,16 @@ public sealed record DeviceSelectionSnapshot
         long revision,
         bool isLoading,
         IReadOnlyList<DeviceSelectionState> devices,
-        string? error = null)
+        string? error = null,
+        bool analyticsEnabled = false,
+        string? settingsLoadError = null)
     {
+        SettingsLoadError = settingsLoadError;
         Revision = revision;
         IsLoading = isLoading;
         Devices = devices.ToArray();
         Error = error;
+        AnalyticsEnabled = analyticsEnabled;
     }
 
     public long Revision { get; }
@@ -41,6 +45,15 @@ public sealed record DeviceSelectionSnapshot
     public IReadOnlyList<DeviceSelectionState> Devices { get; }
 
     public string? Error { get; }
+
+    /// <summary>The user opted in to battery analytics.</summary>
+    public bool AnalyticsEnabled { get; }
+
+    /// <summary>
+    /// Set for the whole run when the settings file existed but could not be loaded, so every value here is a default and not what
+    /// the user chose. Null when the settings loaded, or there was no file yet.
+    /// </summary>
+    public string? SettingsLoadError { get; }
 }
 
 public sealed class DeviceSelectionSnapshotChangedEventArgs(DeviceSelectionSnapshot snapshot) : EventArgs

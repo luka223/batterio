@@ -1,3 +1,5 @@
+using Batterio.Core.Abstractions;
+
 namespace Batterio.App;
 
 public partial class PopupPage : ContentPage
@@ -50,6 +52,60 @@ public partial class PopupPage : ContentPage
         {
             windows.HidePopup();
             args.Handled = true;
+        }
+    }
+
+    // A tap gesture is stateless, so the row is never left selected. Rows react only while analytics is on.
+    private void OnDeviceTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is BindableObject { BindingContext: DeviceStateViewModel { CanOpenAnalytics: true } item } &&
+            Application.Current?.Handler?.MauiContext?.Services.GetService(typeof(IWindowCoordinator)) is IWindowCoordinator windows)
+        {
+            _ = windows.ShowAnalyticsAsync(item.Id);
+        }
+    }
+
+    private void OnDevicePointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (sender is Border { BindingContext: DeviceStateViewModel { CanOpenAnalytics: true } } border)
+        {
+            // Clearly different from the popup background, so the row reads as clickable.
+            border.BackgroundColor = Application.Current?.RequestedTheme == AppTheme.Dark
+                ? Color.FromArgb("#1E3A5F")
+                : Color.FromArgb("#DBEAFE");
+            SetHandCursor(border, hand: true);
+        }
+    }
+
+    private void OnDevicePointerExited(object? sender, PointerEventArgs e)
+    {
+        if (sender is Border border)
+        {
+            border.BackgroundColor = Colors.Transparent;
+            SetHandCursor(border, hand: false);
+        }
+    }
+
+    // MAUI has no cursor API. WinUI picks the cursor from the element under the pointer, through its protected ProtectedCursor property.
+    private static readonly System.Reflection.PropertyInfo? ProtectedCursorProperty =
+        typeof(Microsoft.UI.Xaml.UIElement).GetProperty(
+            "ProtectedCursor", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    private static Microsoft.UI.Input.InputCursor? _handCursor;
+
+    private static void SetHandCursor(Border border, bool hand)
+    {
+        try
+        {
+            if (border.Handler?.PlatformView is Microsoft.UI.Xaml.UIElement element)
+            {
+                _handCursor ??= Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
+                ProtectedCursorProperty?.SetValue(element, hand ? _handCursor : null);
+            }
+        }
+        catch (Exception)
+        {
+            // The cursor is cosmetic; never let it break the row.
         }
     }
 
