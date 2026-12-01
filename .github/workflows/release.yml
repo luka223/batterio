@@ -80,6 +80,12 @@ jobs:
         shell: pwsh
         run: ./eng/Publish-Batterio-self-contained.ps1
 
+      # Same suites as the pull request check (tests.yml); a failure stops the release.
+      - name: Run tests
+        if: steps.check.outputs.release == 'true'
+        shell: pwsh
+        run: ./eng/Test-Batterio.ps1
+
       # One line per change on main since the previous release, oldest first:
       #   direct commit          -> "- <subject> (<short sha>)"
       #   squash-merged PR       -> "- <PR title> (#N)"   (GitHub already puts "(#N)" in the subject)
