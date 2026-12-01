@@ -17,7 +17,7 @@ public sealed record DailyUsage(
     public bool HasData => FirstPercent is not null && LastPercent is not null;
 }
 
-/// <summary>The latest charge of a device. <see cref="EndedAt"/> is the last moment it was seen charging, or when an unseen charge was noticed.</summary>
+/// <summary>The latest charge of a device. <see cref="EndedAt"/> is the last moment it was seen charging (or the reading right after it, within two hours), or when an unseen charge was noticed.</summary>
 public sealed record ChargeInfo(DateTimeOffset EndedAt, int ChargedTo, bool IsChargingNow);
 
 /// <param name="Days">Exactly <see cref="BatteryAnalyticsCalculator.ChartDays"/> local days, oldest first, ending with today.</param>

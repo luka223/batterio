@@ -417,7 +417,36 @@ public sealed class BatteryAnalyticsCalculatorTests
             [S(19, 8, 0, 60, charging: true), S(19, 9, 0, 80, charging: true), S(19, 12, 0, 85)], Now, Zone);
 
         Assert.Equal(80, report.LastCharge!.ChargedTo);
-        Assert.Equal(Local(2026, 11, 19, 12, 0), report.LastCharge.EndedAt);
+        Assert.Equal(Local(2026, 11, 19, 9, 0), report.LastCharge.EndedAt);
+    }
+
+    [Fact]
+    public void AChargeSeenBeforeThePcWasOffForDaysEndsWhenLastSeenCharging()
+    {
+        // Charging 40 -> 70 on the 16th, PC off for two days, 100 not charging on the 19th.
+        var report = BatteryAnalyticsCalculator.Calculate(
+        [
+            S(16, 18, 0, 40, charging: true),
+            S(16, 20, 0, 70, charging: true),
+            S(19, 8, 0, 100),
+            S(19, 18, 0, 90)
+        ], Now, Zone);
+
+        Assert.Equal(Local(2026, 11, 16, 20, 0), report.LastCharge!.EndedAt);
+        Assert.Equal(70, report.LastCharge.ChargedTo);
+        Assert.False(report.LastCharge.IsChargingNow);
+
+        var chargeDay = DayOf(report, 16);
+        Assert.True(chargeDay.WasCharged);
+        Assert.Equal(30, chargeDay.Charged);
+        Assert.Null(DayOf(report, 17).FirstPercent);
+        Assert.Null(DayOf(report, 18).FirstPercent);
+
+        // The rise across the gap belongs to neither day, and the days off are not measured.
+        var dayBack = DayOf(report, 19);
+        Assert.False(dayBack.WasCharged);
+        Assert.Equal((0, 10), (dayBack.Charged, dayBack.Discharged));
+        Assert.Equal(10 / 24d, report.MeasuredDays, precision: 6);
     }
 
     [Fact]

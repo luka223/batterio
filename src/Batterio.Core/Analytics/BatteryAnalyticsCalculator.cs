@@ -16,9 +16,10 @@ namespace Batterio.Core.Analytics;
 /// reading of one day and the first of the next belongs to neither day.
 /// </para>
 /// <para>
-/// <b>Charges.</b> An observed charge is a run of consecutive charging readings. It ended at the first non-charging reading after
-/// the run (or at the last charging reading when there is none). It charged to the highest level in the run, including the
-/// reading that follows within two hours, which catches Keychron's <c>Charging 99</c> then <c>NotCharging 100</c>. An <i>unseen
+/// <b>Charges.</b> An observed charge is a run of consecutive charging readings. It charged to the highest level in the run,
+/// including the reading that follows within <see cref="FollowingSampleWindow"/>, which catches Keychron's <c>Charging 99</c> then
+/// <c>NotCharging 100</c>. It ended at that following reading, or at the last charging reading when the next reading comes later
+/// or not at all: charging at shutdown and 100% two days later says nothing about when the charge ended. An <i>unseen
 /// charge</i> is a rise between two consecutive non-charging readings of <see cref="UnobservedChargeJump"/> points or more, or of
 /// <see cref="UnobservedChargeJumpAfterGap"/> points or more when the readings are <see cref="LongGap"/> or more apart (a battery does
 /// not climb while discharging, and over a long gap a small rise is a top-up elsewhere, not noise). It ended at, and charged to the
@@ -127,12 +128,15 @@ public static class BatteryAnalyticsCalculator
 
         var lastCharging = ordered[last];
         var following = last + 1 < ordered.Count ? ordered[last + 1] : null;
+        var endedAt = lastCharging.RecordedAt;
         if (following is not null && following.RecordedAt - lastCharging.RecordedAt <= FollowingSampleWindow)
         {
+            // Close enough to belong to the charge. A later reading (say, after the PC was off for days) does not tell when
+            // the charge ended, so the charge then ends when it was last seen charging.
             highest = Math.Max(highest, following.Percentage);
+            endedAt = following.RecordedAt;
         }
 
-        var endedAt = following?.RecordedAt ?? lastCharging.RecordedAt;
         var isLatestRun = following is null;
         return new ChargeInfo(endedAt, highest, isLatestRun && now - lastCharging.RecordedAt < ChargingNowWindow);
     }
