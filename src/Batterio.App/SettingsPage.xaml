@@ -88,6 +88,36 @@
                        Opacity="0.7" FontSize="12" LineBreakMode="WordWrap" />
                 <Label Text="{Binding AnalyticsError}" IsVisible="{Binding HasAnalyticsError}"
                        TextColor="#DC2626" FontSize="12" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+                    <VerticalStackLayout Spacing="3">
+                        <Label Text="Caps Lock overlay" FontSize="15" />
+                        <Label Text="Shows a CAPS badge on screen while Caps Lock is enabled."
+                               FontSize="12" Opacity="0.65" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                    <CheckBox Grid.Column="1" IsChecked="{Binding IsCapsLockOverlayEnabled, Mode=TwoWay}"
+                              IsEnabled="{Binding IsCapsLockOverlayAvailable}"
+                              CheckedChanged="OnCapsLockOverlayCheckedChanged"
+                              VerticalOptions="Center"
+                              SemanticProperties.Description="Caps Lock overlay" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18"
+                      IsVisible="{Binding IsCapsLockOverlayEnabled}">
+                    <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                        <Label Text="Overlay corner" FontSize="14" />
+                        <Label Text="Choose which corner of the screen shows the CAPS badge."
+                               FontSize="12" Opacity="0.65" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                    <Picker Grid.Column="1"
+                            ItemsSource="{Binding CapsLockCornerOptions}"
+                            SelectedIndex="{Binding CapsLockCornerIndex, Mode=TwoWay}"
+                            IsEnabled="{Binding IsCapsLockOverlayAvailable}"
+                            SelectedIndexChanged="OnCapsLockCornerSelectedIndexChanged"
+                            VerticalOptions="Center"
+                            WidthRequest="150"
+                            SemanticProperties.Description="Caps Lock overlay corner" />
+                </Grid>
+                <Label Text="{Binding CapsLockOverlayError}" IsVisible="{Binding HasCapsLockOverlayError}"
+                       TextColor="#DC2626" FontSize="12" />
 
                 <BoxView HeightRequest="1" Opacity="0.2" />
                 <Label Text="Devices" FontSize="22" FontAttributes="Bold" />

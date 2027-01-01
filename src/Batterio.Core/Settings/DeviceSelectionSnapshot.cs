@@ -28,7 +28,9 @@ public sealed record DeviceSelectionSnapshot
         IReadOnlyList<DeviceSelectionState> devices,
         string? error = null,
         bool analyticsEnabled = false,
-        string? settingsLoadError = null)
+        string? settingsLoadError = null,
+        bool capsLockOverlayEnabled = false,
+        CapsLockOverlayCorner capsLockOverlayCorner = CapsLockOverlayCorner.TopRight)
     {
         SettingsLoadError = settingsLoadError;
         Revision = revision;
@@ -36,6 +38,10 @@ public sealed record DeviceSelectionSnapshot
         Devices = devices.ToArray();
         Error = error;
         AnalyticsEnabled = analyticsEnabled;
+        CapsLockOverlayEnabled = capsLockOverlayEnabled;
+        CapsLockOverlayCorner = Enum.IsDefined(capsLockOverlayCorner)
+            ? capsLockOverlayCorner
+            : CapsLockOverlayCorner.TopRight;
     }
 
     public long Revision { get; }
@@ -48,6 +54,12 @@ public sealed record DeviceSelectionSnapshot
 
     /// <summary>The user opted in to battery analytics.</summary>
     public bool AnalyticsEnabled { get; }
+
+    /// <summary>The user opted in to the on-screen Caps Lock overlay.</summary>
+    public bool CapsLockOverlayEnabled { get; }
+
+    /// <summary>Corner where the Caps Lock overlay is shown.</summary>
+    public CapsLockOverlayCorner CapsLockOverlayCorner { get; }
 
     /// <summary>
     /// Set for the whole run when the settings file existed but could not be loaded, so every value here is a default and not what

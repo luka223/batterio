@@ -17,6 +17,7 @@
     <Compile Include="../../src/Batterio.App/Windows/WindowsTrayNativePlatform.cs" Link="Windows/WindowsTrayNativePlatform.cs" />
     <Compile Include="../../src/Batterio.App/Windows/Win32Native.cs" Link="Windows/Win32Native.cs" />
     <Compile Include="../../src/Batterio.App/Windows/TaskbarStripRenderer.cs" Link="Windows/TaskbarStripRenderer.cs" />
+    <Compile Include="../../src/Batterio.App/Windows/CapsLockOverlayRenderer.cs" Link="Windows/CapsLockOverlayRenderer.cs" />
     <Compile Include="../../src/Batterio.App/Windows/RuntimeStartupSequence.cs" Link="Windows/RuntimeStartupSequence.cs" />
     <Compile Include="../../src/Batterio.App/Windows/RuntimeStartupCompletionCoordinator.cs" Link="Windows/RuntimeStartupCompletionCoordinator.cs" />
     <ProjectReference Include="..\\..\\src\\Batterio.Core\\Batterio.Core.csproj" />

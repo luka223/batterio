@@ -31,6 +31,15 @@ public sealed class UserSettings
     [JsonPropertyName("analyticsEnabled")]
     public bool AnalyticsEnabled { get; init; }
 
+    // Opt-in Caps Lock on-screen overlay. Additive: older settings files omit it and load as false.
+    [JsonPropertyName("capsLockOverlayEnabled")]
+    public bool CapsLockOverlayEnabled { get; init; }
+
+    // Corner where the Caps Lock overlay is shown. Additive: older settings files omit it and default to TopRight.
+    [JsonPropertyName("capsLockOverlayCorner")]
+    [JsonConverter(typeof(JsonStringEnumConverter<CapsLockOverlayCorner>))]
+    public CapsLockOverlayCorner CapsLockOverlayCorner { get; init; } = CapsLockOverlayCorner.TopRight;
+
     public static UserSettings Defaults() => new();
 
     public bool IsDeviceSelected(string deviceId)
@@ -64,7 +73,9 @@ public sealed class UserSettings
             DeviceSelections = selections,
             TaskbarSelections = CopyTaskbarSelections(),
             KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
-            AnalyticsEnabled = AnalyticsEnabled
+            AnalyticsEnabled = AnalyticsEnabled,
+            CapsLockOverlayEnabled = CapsLockOverlayEnabled,
+            CapsLockOverlayCorner = CapsLockOverlayCorner
         };
     }
 
@@ -79,7 +90,9 @@ public sealed class UserSettings
             DeviceSelections = new Dictionary<string, bool>(DeviceSelections, StringComparer.OrdinalIgnoreCase),
             TaskbarSelections = taskbar,
             KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
-            AnalyticsEnabled = AnalyticsEnabled
+            AnalyticsEnabled = AnalyticsEnabled,
+            CapsLockOverlayEnabled = CapsLockOverlayEnabled,
+            CapsLockOverlayCorner = CapsLockOverlayCorner
         };
     }
 
@@ -106,7 +119,9 @@ public sealed class UserSettings
             DeviceSelections = selections,
             TaskbarSelections = taskbar,
             KnownDevices = known,
-            AnalyticsEnabled = AnalyticsEnabled
+            AnalyticsEnabled = AnalyticsEnabled,
+            CapsLockOverlayEnabled = CapsLockOverlayEnabled,
+            CapsLockOverlayCorner = CapsLockOverlayCorner
         };
     }
 
@@ -117,7 +132,33 @@ public sealed class UserSettings
             DeviceSelections = new Dictionary<string, bool>(DeviceSelections, StringComparer.OrdinalIgnoreCase),
             TaskbarSelections = CopyTaskbarSelections(),
             KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
-            AnalyticsEnabled = enabled
+            AnalyticsEnabled = enabled,
+            CapsLockOverlayEnabled = CapsLockOverlayEnabled,
+            CapsLockOverlayCorner = CapsLockOverlayCorner
+        };
+
+    public UserSettings WithCapsLockOverlayEnabled(bool enabled) =>
+        new()
+        {
+            Version = Version,
+            DeviceSelections = new Dictionary<string, bool>(DeviceSelections, StringComparer.OrdinalIgnoreCase),
+            TaskbarSelections = CopyTaskbarSelections(),
+            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
+            AnalyticsEnabled = AnalyticsEnabled,
+            CapsLockOverlayEnabled = enabled,
+            CapsLockOverlayCorner = CapsLockOverlayCorner
+        };
+
+    public UserSettings WithCapsLockOverlayCorner(CapsLockOverlayCorner corner) =>
+        new()
+        {
+            Version = Version,
+            DeviceSelections = new Dictionary<string, bool>(DeviceSelections, StringComparer.OrdinalIgnoreCase),
+            TaskbarSelections = CopyTaskbarSelections(),
+            KnownDevices = new HashSet<string>(KnownDevices, StringComparer.OrdinalIgnoreCase),
+            AnalyticsEnabled = AnalyticsEnabled,
+            CapsLockOverlayEnabled = CapsLockOverlayEnabled,
+            CapsLockOverlayCorner = Enum.IsDefined(corner) ? corner : CapsLockOverlayCorner.TopRight
         };
 
     public UserSettings Normalize()
@@ -155,7 +196,11 @@ public sealed class UserSettings
             DeviceSelections = selections,
             TaskbarSelections = taskbar,
             KnownDevices = known,
-            AnalyticsEnabled = AnalyticsEnabled
+            AnalyticsEnabled = AnalyticsEnabled,
+            CapsLockOverlayEnabled = CapsLockOverlayEnabled,
+            CapsLockOverlayCorner = Enum.IsDefined(CapsLockOverlayCorner)
+                ? CapsLockOverlayCorner
+                : CapsLockOverlayCorner.TopRight
         };
     }
 

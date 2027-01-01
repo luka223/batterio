@@ -196,6 +196,44 @@ public sealed class DeviceSelectionCoordinator : IAsyncDisposable
         }
     }
 
+    public async Task SetCapsLockOverlayEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        await StartAsync(cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var updated = _settings.WithCapsLockOverlayEnabled(enabled);
+            await _settingsStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+
+            _settings = updated;
+            _discoverySnapshot = _discovery.CurrentSnapshot;
+            PublishSelectionSnapshot(CreateSnapshot(isLoading: false));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SetCapsLockOverlayCornerAsync(CapsLockOverlayCorner corner, CancellationToken cancellationToken = default)
+    {
+        await StartAsync(cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var updated = _settings.WithCapsLockOverlayCorner(corner);
+            await _settingsStore.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+
+            _settings = updated;
+            _discoverySnapshot = _discovery.CurrentSnapshot;
+            PublishSelectionSnapshot(CreateSnapshot(isLoading: false));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task StopAsync()
     {
         await _gate.WaitAsync().ConfigureAwait(false);
@@ -444,7 +482,10 @@ public sealed class DeviceSelectionCoordinator : IAsyncDisposable
             })
             .ToArray();
         return new DeviceSelectionSnapshot(++_revision, isLoading, devices,
-            analyticsEnabled: _settings.AnalyticsEnabled, settingsLoadError: _settingsLoadError);
+            analyticsEnabled: _settings.AnalyticsEnabled,
+            settingsLoadError: _settingsLoadError,
+            capsLockOverlayEnabled: _settings.CapsLockOverlayEnabled,
+            capsLockOverlayCorner: _settings.CapsLockOverlayCorner);
     }
 
     private void SetLoadingSnapshot(bool isLoading)

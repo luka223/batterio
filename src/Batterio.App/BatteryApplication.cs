@@ -13,6 +13,7 @@ public sealed class BatteryApplication : IAsyncDisposable
     private readonly PollingCoordinator _polling;
     private readonly ITrayService _tray;
     private readonly ITaskbarStripService _strip;
+    private readonly ICapsLockOverlayService _capsLockOverlay;
     private readonly WindowCoordinator _windows;
     private readonly DeviceSelectionCoordinator _selection;
     private readonly BatteryNotificationCoordinator _batteryNotifications;
@@ -41,6 +42,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         AnalyticsCoordinator analytics,
         ITrayService tray,
         ITaskbarStripService strip,
+        ICapsLockOverlayService capsLockOverlay,
         WindowCoordinator windows,
         IStartupRegistrationService startupRegistration,
         UpdateCoordinator updates,
@@ -60,6 +62,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         _analytics = analytics;
         _tray = tray;
         _strip = strip;
+        _capsLockOverlay = capsLockOverlay;
         _windows = windows;
         _startupRegistration = startupRegistration;
         _updates = updates;
@@ -156,11 +159,39 @@ public sealed class BatteryApplication : IAsyncDisposable
         {
             _log.Log(BatterioLogLevel.Warning, "The taskbar strip could not be started.", exception);
         }
+
+        // The Caps Lock overlay is optional: if it cannot start, the rest of Batterio keeps working.
+        try
+        {
+            await _capsLockOverlay.StartAsync().ConfigureAwait(false);
+            UpdateCapsLockOverlay();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Log(BatterioLogLevel.Warning, "The Caps Lock overlay could not be started.", exception);
+        }
     }
 
     private void OnPollingSnapshotChanged(object? sender, PollingSnapshotChangedEventArgs e) => UpdateTaskbarStrip();
 
-    private void OnSelectionSnapshotChanged(object? sender, DeviceSelectionSnapshotChangedEventArgs e) => UpdateTaskbarStrip();
+    private void OnSelectionSnapshotChanged(object? sender, DeviceSelectionSnapshotChangedEventArgs e)
+    {
+        UpdateTaskbarStrip();
+        UpdateCapsLockOverlay();
+    }
+
+    private void UpdateCapsLockOverlay()
+    {
+        try
+        {
+            var snapshot = _selection.CurrentSnapshot;
+            _capsLockOverlay.UpdateSettings(snapshot.CapsLockOverlayEnabled, snapshot.CapsLockOverlayCorner);
+        }
+        catch (Exception exception)
+        {
+            _log.Log(BatterioLogLevel.Warning, "Could not update the Caps Lock overlay.", exception);
+        }
+    }
 
     private void UpdateTaskbarStrip()
     {
@@ -240,6 +271,7 @@ public sealed class BatteryApplication : IAsyncDisposable
 
         // The receivers are used by the polling workers, so they are released once those have stopped.
         await _boltReceivers.DisposeAsync().ConfigureAwait(false);
+        await _capsLockOverlay.StopAsync().ConfigureAwait(false);
         await _strip.StopAsync().ConfigureAwait(false);
         await _tray.StopAsync().ConfigureAwait(false);
         await _windows.CloseAsync().ConfigureAwait(false);
@@ -261,6 +293,7 @@ public sealed class BatteryApplication : IAsyncDisposable
         _deviceChanges.Dispose();
         _bluetooth.Dispose();
         await _boltReceivers.DisposeAsync().ConfigureAwait(false);
+        await _capsLockOverlay.DisposeAsync().ConfigureAwait(false);
         await _strip.DisposeAsync().ConfigureAwait(false);
         await _tray.DisposeAsync().ConfigureAwait(false);
     }

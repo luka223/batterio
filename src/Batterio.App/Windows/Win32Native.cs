@@ -218,6 +218,15 @@ internal static class Win32Native
     internal static extern nint MonitorFromRect(ref Rect rect, uint flags);
 
     [DllImport("user32.dll")]
+    internal static extern nint MonitorFromPoint(Point point, uint flags);
+
+    [DllImport("user32.dll")]
+    internal static extern short GetKeyState(int virtualKey);
+
+    [DllImport("shcore.dll")]
+    internal static extern int GetDpiForMonitor(nint monitor, uint dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
     internal static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo monitorInfo);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -237,9 +246,14 @@ internal static class Win32Native
 
     internal const uint WS_CHILD = 0x40000000;
     internal const uint WS_VISIBLE = 0x10000000;
+    internal const uint WS_EX_TOPMOST = 0x00000008;
+    internal const uint WS_EX_TRANSPARENT = 0x00000020;
     internal const uint WS_EX_LAYERED = 0x00080000;
     internal const int GWL_STYLE = -16;
     internal const int GWL_EXSTYLE = -20;
+    internal const int VK_CAPITAL = 0x14;
+    internal const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    internal const uint MDT_EFFECTIVE_DPI = 0;
 
     internal const uint ULW_ALPHA = 0x00000002;
     internal const byte AC_SRC_OVER = 0x00;
@@ -252,6 +266,7 @@ internal static class Win32Native
     internal const uint SWP_SHOWWINDOW = 0x0040;
     internal const uint SWP_HIDEWINDOW = 0x0080;
     internal static readonly nint HWND_TOP = 0;
+    internal static readonly nint HWND_TOPMOST = -1;
 
     internal const int IDC_ARROW = 32512;
     internal const uint DIB_RGB_COLORS = 0;

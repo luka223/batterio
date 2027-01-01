@@ -122,6 +122,28 @@ public partial class SettingsPage : ContentPage
         }
     }
 
+    private void OnCapsLockOverlayCheckedChanged(object? sender, CheckedChangedEventArgs e)
+    {
+        if (ViewModel is not { IsApplyingCapsLockOverlay: false, IsCapsLockOverlayPending: false } viewModel ||
+            e.Value == viewModel.IsCapsLockOverlayCommitted)
+        {
+            return;
+        }
+
+        _ = viewModel.SetCapsLockOverlayEnabledAsync(e.Value);
+    }
+
+    private void OnCapsLockCornerSelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (ViewModel is not { IsApplyingCapsLockOverlay: false, IsCapsLockOverlayPending: false } viewModel ||
+            sender is not Picker { SelectedIndex: >= 0 } picker)
+        {
+            return;
+        }
+
+        _ = viewModel.SetCapsLockOverlayCornerByIndexAsync(picker.SelectedIndex);
+    }
+
     private void OnDeviceCheckedChanged(object? sender, CheckedChangedEventArgs e)
     {
         var viewModel = ViewModel;

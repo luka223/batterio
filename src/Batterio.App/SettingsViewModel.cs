@@ -20,6 +20,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     private bool _isAnalyticsPending;
     private string? _analyticsError;
     private string? _analyticsNotice;
+    private bool _isCapsLockOverlayEnabled;
+    private int _capsLockCornerIndex;
+    private bool _isCapsLockOverlayPending;
+    private string? _capsLockOverlayError;
     private string? _settingsLoadError;
     private bool _isLoading = true;
     private bool _isStartupKnown;
@@ -40,6 +44,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         _updates = updates ?? throw new ArgumentNullException(nameof(updates));
         _analytics = analytics ?? throw new ArgumentNullException(nameof(analytics));
         _isAnalyticsEnabled = _selection.CurrentSnapshot.AnalyticsEnabled;
+        _isCapsLockOverlayEnabled = _selection.CurrentSnapshot.CapsLockOverlayEnabled;
+        _capsLockCornerIndex = CornerToIndex(_selection.CurrentSnapshot.CapsLockOverlayCorner);
         _settingsLoadError = _selection.CurrentSnapshot.SettingsLoadError;
         Devices = new ObservableCollection<DeviceSelectionItemViewModel>();
         _selection.SnapshotChanged += OnSelectionSnapshotChanged;
@@ -250,6 +256,49 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
     public bool HasAnalyticsNotice => !string.IsNullOrWhiteSpace(AnalyticsNotice);
 
+    public IReadOnlyList<string> CapsLockCornerOptions { get; } =
+        ["Top right", "Top left", "Bottom right", "Bottom left"];
+
+    public bool IsCapsLockOverlayEnabled
+    {
+        get => _isCapsLockOverlayEnabled;
+        private set => SetField(ref _isCapsLockOverlayEnabled, value);
+    }
+
+    public int CapsLockCornerIndex
+    {
+        get => _capsLockCornerIndex;
+        set => SetField(ref _capsLockCornerIndex, value);
+    }
+
+    public bool IsCapsLockOverlayPending
+    {
+        get => _isCapsLockOverlayPending;
+        private set
+        {
+            if (SetField(ref _isCapsLockOverlayPending, value))
+            {
+                OnPropertyChanged(nameof(IsCapsLockOverlayAvailable));
+            }
+        }
+    }
+
+    public bool IsCapsLockOverlayAvailable => !IsCapsLockOverlayPending;
+
+    public string? CapsLockOverlayError
+    {
+        get => _capsLockOverlayError;
+        private set
+        {
+            if (SetField(ref _capsLockOverlayError, value))
+            {
+                OnPropertyChanged(nameof(HasCapsLockOverlayError));
+            }
+        }
+    }
+
+    public bool HasCapsLockOverlayError => !string.IsNullOrWhiteSpace(CapsLockOverlayError);
+
     internal bool IsApplyingSnapshot { get; private set; }
 
     internal bool IsApplyingStartup { get; private set; }
@@ -257,8 +306,15 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>True while the checkbox is being set by code rather than by the user.</summary>
     internal bool IsApplyingAnalytics { get; private set; }
 
+    /// <summary>True while the Caps Lock controls are being set by code rather than by the user.</summary>
+    internal bool IsApplyingCapsLockOverlay { get; private set; }
+
     /// <summary>What is saved: the checkbox may differ while a confirmation or a save is in progress.</summary>
     internal bool IsAnalyticsCommitted => _selection.CurrentSnapshot.AnalyticsEnabled;
+
+    internal bool IsCapsLockOverlayCommitted => _selection.CurrentSnapshot.CapsLockOverlayEnabled;
+
+    internal CapsLockOverlayCorner CapsLockOverlayCornerCommitted => _selection.CurrentSnapshot.CapsLockOverlayCorner;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -420,6 +476,85 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
             IsApplyingAnalytics = false;
         }
     }
+
+    public async Task SetCapsLockOverlayEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        if (IsCapsLockOverlayPending || enabled == IsCapsLockOverlayCommitted)
+        {
+            return;
+        }
+
+        IsCapsLockOverlayPending = true;
+        CapsLockOverlayError = null;
+        try
+        {
+            await _selection.SetCapsLockOverlayEnabledAsync(enabled, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            CapsLockOverlayError = exception.Message;
+        }
+        finally
+        {
+            SetCapsLockOverlayState(IsCapsLockOverlayCommitted, CapsLockOverlayCornerCommitted);
+            IsCapsLockOverlayPending = false;
+        }
+    }
+
+    public async Task SetCapsLockOverlayCornerByIndexAsync(int index, CancellationToken cancellationToken = default)
+    {
+        var corner = IndexToCorner(index);
+        if (IsCapsLockOverlayPending || corner == CapsLockOverlayCornerCommitted)
+        {
+            return;
+        }
+
+        IsCapsLockOverlayPending = true;
+        CapsLockOverlayError = null;
+        try
+        {
+            await _selection.SetCapsLockOverlayCornerAsync(corner, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            CapsLockOverlayError = exception.Message;
+        }
+        finally
+        {
+            SetCapsLockOverlayState(IsCapsLockOverlayCommitted, CapsLockOverlayCornerCommitted);
+            IsCapsLockOverlayPending = false;
+        }
+    }
+
+    private void SetCapsLockOverlayState(bool enabled, CapsLockOverlayCorner corner)
+    {
+        IsApplyingCapsLockOverlay = true;
+        try
+        {
+            IsCapsLockOverlayEnabled = enabled;
+            CapsLockCornerIndex = CornerToIndex(corner);
+        }
+        finally
+        {
+            IsApplyingCapsLockOverlay = false;
+        }
+    }
+
+    internal static int CornerToIndex(CapsLockOverlayCorner corner) => corner switch
+    {
+        CapsLockOverlayCorner.TopLeft => 1,
+        CapsLockOverlayCorner.BottomRight => 2,
+        CapsLockOverlayCorner.BottomLeft => 3,
+        _ => 0
+    };
+
+    internal static CapsLockOverlayCorner IndexToCorner(int index) => index switch
+    {
+        1 => CapsLockOverlayCorner.TopLeft,
+        2 => CapsLockOverlayCorner.BottomRight,
+        3 => CapsLockOverlayCorner.BottomLeft,
+        _ => CapsLockOverlayCorner.TopRight
+    };
 
     public async Task SetDeviceSelectedAsync(
         DeviceSelectionItemViewModel item,
@@ -622,6 +757,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
             if (!IsAnalyticsPending)
             {
                 SetAnalyticsChecked(snapshot.AnalyticsEnabled);
+            }
+
+            if (!IsCapsLockOverlayPending)
+            {
+                SetCapsLockOverlayState(snapshot.CapsLockOverlayEnabled, snapshot.CapsLockOverlayCorner);
             }
         }
         finally
